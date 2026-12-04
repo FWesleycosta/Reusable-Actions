@@ -53,7 +53,7 @@ To use the workflows, add the following code to your main workflow:
 ```yaml
 jobs:
   build-push-scan:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/build-push-scan.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/build-push-scan.yml@v1.2.0
     secrets:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -61,7 +61,7 @@ jobs:
       ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
 
   create-repository-elastic-container-registry:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-repository-elastic-container-registry.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-repository-elastic-container-registry.yml@v1.2.0
     secrets:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -74,7 +74,7 @@ jobs:
       TF_BACKEND_BUCKET: ${{ secrets.TF_BACKEND_BUCKET }}
 
   create-resources-with-terraform:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-resources-with-terraform.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-resources-with-terraform.yml@v1.2.0
     with:
       environment: 'Development' # change to 'Production' for production
     secrets:
@@ -88,20 +88,20 @@ jobs:
       TF_BACKEND_BUCKET: ${{ secrets.PROD_TF_BACKEND_BUCKET }}
 
   trivy-scan:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/trivy.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/trivy.yml@v1.2.0
     secrets:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_REGION: ${{ secrets.AWS_REGION }}
 
   sonarqube-scan:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/sonarqube.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/sonarqube.yml@v1.2.0
     secrets:
       SONAR_TOKEN: ${{ secrets.SONARQUBE_TOKEN }}
       SONAR_HOST_URL: ${{ secrets.SONARQUBE_URL }}
 
   create-pull-request:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-pull-request.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-pull-request.yml@v1.2.0
     permissions:
       contents: read
       pull-requests: write
