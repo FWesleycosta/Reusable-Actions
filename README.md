@@ -22,11 +22,11 @@ File: `create-repository-elastic-container-registry.yml`
 
 This workflow manages ECR repositories using Terraform. It initializes Terraform, configures AWS credentials, plans, and applies changes to the ECR repository.
 
-### Terraform Deploy
+### Terraform Resources
 
-File: `terraform-deploy.yml`
+File: `create-resources-with-terraform.yml`
 
-This workflow is used for deploying infrastructure using Terraform. It downloads the Docker image name, configures AWS credentials, initializes and applies the Terraform plan, and sends notifications to Slack.
+This workflow deploys infrastructure using Terraform. It configures AWS credentials and the SSH deploy key, initializes Terraform with the S3 backend, and runs plan and apply in the given working directory.
 
 ### Trivy Scan
 
@@ -44,7 +44,7 @@ This workflow scans code quality using SonarQube. It configures the SonarQube sc
 
 File: `create-pull-request.yml`
 
-This workflow creates a pull request using the GitHub API. It configures the pull request title, body, and branch name.
+This workflow creates a pull request from the current branch to the given destination branch, using the GitHub CLI. The branch name must follow the `<task-id>/<summary>` format (for example, `TL-100/create-post-api`), and the caller must grant `pull-requests: write`.
 
 ## Usage
 
@@ -61,7 +61,7 @@ jobs:
       ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
 
   create-repository-elastic-container-registry:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/ecr-repository-management.yml@v1.0.0
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-repository-elastic-container-registry.yml@v1.0.0
     secrets:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -73,21 +73,19 @@ jobs:
       TF_BACKEND_REGION: ${{ secrets.TF_BACKEND_REGION }}
       TF_BACKEND_BUCKET: ${{ secrets.TF_BACKEND_BUCKET }}
 
-  terraform-deploy:
-    uses: FWesleycosta/Reusable-Actions/.github/workflows/terraform-deploy.yml@v1.0.0
+  create-resources-with-terraform:
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/create-resources-with-terraform.yml@v1.0.0
     with:
-      environment: 'Development' <- Change to 'Production' for production
+      environment: 'Development' # change to 'Production' for production
     secrets:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID_PRD }}
       AWS_REGION: ${{ secrets.AWS_REGION }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY_PRD }}
-      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
       DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
       WORKING_DIRECTORY: ${{ secrets.WORKING_DIRECTORY }}
       TF_BACKEND_KEY: ${{ secrets.TF_BACKEND_KEY }}
       TF_BACKEND_REGION: ${{ secrets.TF_BACKEND_REGION }}
       TF_BACKEND_BUCKET: ${{ secrets.PROD_TF_BACKEND_BUCKET }}
-      SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_TERRAFORM }}
 
   trivy-scan:
     uses: FWesleycosta/Reusable-Actions/.github/workflows/trivy.yml@v1.0.0
@@ -104,9 +102,10 @@ jobs:
 
   create-pull-request:
     uses: FWesleycosta/Reusable-Actions/.github/workflows/create-pull-request.yml@v1.0.0
-    secrets:
-      with:
-        destination_branch: 'main'
-
-
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      destination-branch: 'develop'
+```
 
