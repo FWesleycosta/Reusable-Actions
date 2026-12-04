@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-04
+
+### Added
+- `catalog-info.yaml` to register the repository in the Backstage catalog.
+
+### Fixed
+- `create-pull-request.yml` now uses the GitHub CLI instead of the archived
+  `repo-sync/pull-request` action, and takes the source branch and title from
+  the pushed branch. Callers must grant `pull-requests: write`.
+
 ## [1.1.0] - 2024-08-26
 
 ### Changed
