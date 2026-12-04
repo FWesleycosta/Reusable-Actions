@@ -31,20 +31,17 @@ jobs:
   create-initial-pr:
     runs-on: ubuntu-latest
     needs: lint-branch
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - name: Create PR
-        uses: repo-sync/pull-request@v2
-        with:
-          github_token: ${{ github.token }}
-          source_branch: ${{ github.event.pull_request.head.ref }}
-          destination_branch: ${{ inputs.destination-branch }}
-          pr_title: "${{ github.event.pull_request.title }}"
-          pr_body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          DESTINATION: ${{ inputs.destination-branch }}
+          ASSIGNEE: ${{ github.event.sender.login }}
+          BODY: |
             ## Type of change
 
             - [ ] Bug fix (non-breaking change which fixes an issue)
@@ -77,5 +74,13 @@ jobs:
             This pull request has a dependency on the following others:
 
             - link-to-dependency PR or N/A
-          labels: enhancement
-          assignees: ${{ github.event.sender.login }}
+        run: |
+          EXISTING=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$DESTINATION" --json number --jq length)
+          if [ "$EXISTING" -gt 0 ]; then
+            echo "Já existe PR de $BRANCH para $DESTINATION, nada a fazer"
+            exit 0
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" \
+            --head "$BRANCH" --base "$DESTINATION" \
+            --title "$BRANCH" --body "$BODY" \
+            --label enhancement --assignee "$ASSIGNEE"
