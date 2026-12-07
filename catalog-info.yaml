@@ -11,5 +11,5 @@ metadata:
 spec:
   type: library
   lifecycle: production
-  owner: fwesleycosta
+  owner: plataforma
   system: pipelines
