@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/FWesleycosta/Reusable-Actions/catalogo/schema.json",
+  "title": "Entidade do catálogo no padrão de nomenclatura",
+  "description": "Regras das seções 1 e 2 de docs/padroes/nomenclatura.md (homelab-gitops). O que depende de outras entidades (dono é um time, sistema e área existem) fica no validar.py.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["name"]
+    }
+  },
+  "allOf": [
+    {
+      "if": { "not": { "properties": { "kind": { "enum": ["User", "Location"] } } } },
+      "then": { "properties": { "metadata": { "properties": { "name": { "$ref": "#/$defs/nome" } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "enum": ["Component", "API", "Resource", "System", "Domain", "Template"] } } },
+      "then": {
+        "required": ["spec"],
+        "properties": {
+          "metadata": { "required": ["title", "description"], "properties": { "title": { "$ref": "#/$defs/texto" }, "description": { "$ref": "#/$defs/texto" } } },
+          "spec": { "required": ["owner"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "Component" } } },
+      "then": {
+        "properties": {
+          "metadata": { "required": ["tags"], "properties": { "tags": { "$ref": "#/$defs/tags" } } },
+          "spec": {
+            "required": ["type", "lifecycle", "system"],
+            "properties": {
+              "type": { "$ref": "#/$defs/tipoComponent" },
+              "lifecycle": { "$ref": "#/$defs/cicloDeVida" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "API" } } },
+      "then": {
+        "properties": {
+          "metadata": { "properties": { "name": { "not": { "pattern": "-api$" }, "description": "API leva o nome do que oferece, sem -api (seção 2.1)" } } },
+          "spec": {
+            "required": ["type", "lifecycle", "system"],
+            "properties": {
+              "type": { "enum": ["openapi", "asyncapi", "grpc", "graphql"] },
+              "lifecycle": { "$ref": "#/$defs/cicloDeVida" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "Resource" } } },
+      "then": {
+        "properties": {
+          "metadata": { "required": ["tags"], "properties": { "tags": { "$ref": "#/$defs/tags" } } },
+          "spec": { "required": ["type"], "properties": { "type": { "$ref": "#/$defs/tipoResource" } } }
+        },
+        "if": { "properties": { "spec": { "properties": { "type": { "const": "namespace" } } } } },
+        "else": { "properties": { "spec": { "required": ["system"] } } }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "System" } } },
+      "then": { "properties": { "spec": { "required": ["domain"] } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "Template" } } },
+      "then": {
+        "properties": {
+          "metadata": {
+            "properties": {
+              "name": { "pattern": "^criar-", "description": "Template se chama criar-<coisa> (seção 2.1)" },
+              "title": { "pattern": "^Criar ", "description": "Título do Template é \"Criar <coisa>\" (seção 2.2)" }
+            }
+          },
+          "spec": {
+            "required": ["type"],
+            "properties": {
+              "owner": { "enum": ["plataforma", "group:plataforma", "group:default/plataforma"], "description": "Template é sempre do time plataforma (seção 2.2)" },
+              "type": { "anyOf": [{ "$ref": "#/$defs/tipoComponent" }, { "$ref": "#/$defs/tipoResource" }] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "Group" } } },
+      "then": {
+        "required": ["spec"],
+        "properties": { "spec": { "required": ["type"], "properties": { "type": { "enum": ["team", "papel"] } } } },
+        "if": { "properties": { "spec": { "properties": { "type": { "const": "team" } } } } },
+        "then": { "properties": { "metadata": { "properties": { "name": { "maxLength": 12, "description": "Nome de time tem até 12 caracteres (seção 2.1)" } } } } }
+      }
+    }
+  ],
+  "$defs": {
+    "nome": {
+      "type": "string",
+      "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 40,
+      "description": "Minúsculas, números e hífen, começando por letra, até 40 caracteres (seção 1)"
+    },
+    "texto": { "type": "string", "minLength": 1 },
+    "cicloDeVida": { "enum": ["experimental", "production", "deprecated"] },
+    "tipoComponent": { "enum": ["service", "website", "library", "documentation", "infraestrutura"] },
+    "tipoResource": { "enum": ["banco-de-dados", "bucket", "namespace"] },
+    "tags": {
+      "type": "array",
+      "items": {
+        "enum": ["dotnet", "go", "node", "python", "typescript", "terraform", "kubernetes", "aws", "github-actions", "claude-code", "postgresql", "s3", "monolito-modular"]
+      }
+    }
+  }
+}
