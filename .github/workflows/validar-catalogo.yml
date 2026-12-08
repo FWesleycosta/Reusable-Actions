@@ -40,8 +40,13 @@ jobs:
       contents: read
 
     steps:
+      # clean: false para não rodar git clean -ffdx no runner próprio, que
+      # apagaria o node_modules guardado pelo CI do repositório. A checagem
+      # só lê os arquivos do git ls-files, então sobras na pasta não contam.
       - name: Baixar o repositório
         uses: actions/checkout@v4
+        with:
+          clean: false
 
       - name: Baixar as regras
         uses: actions/checkout@v4
