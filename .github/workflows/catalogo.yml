@@ -1,0 +1,13 @@
+name: Catálogo
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+jobs:
+  catalogo:
+    uses: ./.github/workflows/validar-catalogo.yml
+    with:
+      versao: ${{ github.event.pull_request.head.sha }}
+    secrets:
+      CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
