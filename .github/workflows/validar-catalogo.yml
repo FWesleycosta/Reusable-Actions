@@ -1,0 +1,89 @@
+name: 'Validar catálogo'
+
+# Confere as entidades do catálogo do Backstage contra o padrão de
+# nomenclatura (homelab-gitops, docs/padroes/nomenclatura.md).
+# As regras ficam em catalogo/schema.json e catalogo/validar.py.
+#
+# Uso, no repositório que tem catalog-info.yaml:
+#
+#   jobs:
+#     catalogo:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/validar-catalogo.yml@main
+#       secrets:
+#         CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
+
+on:
+  workflow_call:
+    inputs:
+      arquivos:
+        description: "Regex (grep -E) dos arquivos de catálogo, sobre o git ls-files. Pastas skeleton/ ficam sempre de fora."
+        type: string
+        default: '(^|/)catalog-info\.yaml$|^catalog/[^/]+\.yaml$|^catalog/templates/[^/]+/template\.yaml$'
+      runs-on:
+        description: "Runner do job. Repositório privado usa o runner próprio (self-hosted)."
+        type: string
+        default: ubuntu-24.04
+      versao:
+        description: "Ref do Reusable-Actions de onde vêm as regras."
+        type: string
+        default: main
+    secrets:
+      CATALOGO_TOKEN:
+        required: false
+        description: "Token só de leitura do conteúdo do FWesleycosta/backstage, para ler os times, sistemas e áreas. Dispensado no próprio backstage."
+
+jobs:
+  validar:
+    name: Catálogo no padrão
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Baixar as regras
+        uses: actions/checkout@v4
+        with:
+          repository: FWesleycosta/Reusable-Actions
+          ref: ${{ inputs.versao }}
+          path: .regras-catalogo
+          sparse-checkout: catalogo
+
+      - name: Preparar o Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar as dependências
+        run: pip install --quiet pyyaml jsonschema
+
+      - name: Buscar times, sistemas e áreas
+        env:
+          TOKEN: ${{ secrets.CATALOGO_TOKEN }}
+          REPOSITORIO: ${{ github.repository }}
+        run: |
+          if [ "$REPOSITORIO" = "FWesleycosta/backstage" ]; then
+            cp catalog/entities.yaml "$RUNNER_TEMP/entidades.yaml"
+          elif [ -z "$TOKEN" ]; then
+            echo "::error::Falta o secret CATALOGO_TOKEN para ler o catalog/entities.yaml do backstage."
+            exit 1
+          else
+            curl -fsSL -o "$RUNNER_TEMP/entidades.yaml" \
+              -H "Authorization: Bearer $TOKEN" \
+              -H "Accept: application/vnd.github.raw" \
+              https://api.github.com/repos/FWesleycosta/backstage/contents/catalog/entities.yaml
+          fi
+
+      - name: Conferir o catálogo
+        env:
+          PADRAO: ${{ inputs.arquivos }}
+        run: |
+          mapfile -t arquivos < <(git ls-files | grep -E "$PADRAO" | grep -v '/skeleton/')
+          if [ ${#arquivos[@]} -eq 0 ]; then
+            echo "Nenhum arquivo de catálogo encontrado."
+            exit 0
+          fi
+          python .regras-catalogo/catalogo/validar.py \
+            --referencias "$RUNNER_TEMP/entidades.yaml" "${arquivos[@]}"
