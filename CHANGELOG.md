@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-08
+
+### Added
+- `validar-catalogo.yml`: checks Backstage catalog entities against the naming
+  standard, with the rules in `catalogo/schema.json` and `catalogo/validar.py`.
+  Callers outside the `backstage` repository pass the `CATALOGO_TOKEN` secret.
+
+### Changed
+- The catalog entry is now owned by the `plataforma` team, with a title and
+  description that follow the standard.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added
