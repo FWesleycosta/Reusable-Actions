@@ -46,6 +46,12 @@ File: `create-pull-request.yml`
 
 This workflow creates a pull request from the current branch to the given destination branch, using the GitHub CLI. The branch name must follow the `<task-id>/<summary>` format (for example, `TL-100/create-post-api`), and the caller must grant `pull-requests: write`.
 
+### Validate Catalog
+
+File: `validar-catalogo.yml`
+
+This workflow checks the repository's Backstage catalog entities against the naming standard (`docs/padroes/nomenclatura.md` in homelab-gitops): required fields, owner is a team, system and domain exist, and type, lifecycle and tags come from the allowed lists. The format rules live in `catalogo/schema.json` and the cross-entity rules in `catalogo/validar.py`. Callers use `@main`, so a rule change reaches every repository at once. Outside the `backstage` repository, the caller must pass `CATALOGO_TOKEN`, a read-only token for the contents of `FWesleycosta/backstage`. Private repositories pass `runs-on: self-hosted`.
+
 ## Usage
 
 To use the workflows, add the following code to your main workflow:
@@ -107,5 +113,10 @@ jobs:
       pull-requests: write
     with:
       destination-branch: 'develop'
+
+  validar-catalogo:
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/validar-catalogo.yml@main
+    secrets:
+      CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
 ```
 
