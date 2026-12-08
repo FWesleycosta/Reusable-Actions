@@ -2,8 +2,8 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: reusable-actions
-  title: Reusable Actions
-  description: "Workflows reutilizáveis do GitHub Actions: build Docker, publicação no ECR, Terraform e varredura com Trivy."
+  title: Workflows reutilizáveis
+  description: "Etapas prontas de esteira para os repositórios reusarem: construir e publicar a imagem, aplicar a infraestrutura e procurar falhas de segurança."
   tags:
     - github-actions
   annotations:
