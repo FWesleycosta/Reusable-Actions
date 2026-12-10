@@ -1,0 +1,87 @@
+name: 'Validar título'
+
+# Confere se o título do pull request segue o Conventional Commits do
+# padrão Git (skill padrao-git). No squash, o título vira a mensagem do
+# commit na develop, então é ele que entra no histórico e no CHANGELOG.
+#
+# Formato: <tipo>(<escopo>)!: <descrição>, com escopo e ! opcionais.
+# A descrição começa com minúscula, não termina em ponto e tem até 72
+# caracteres.
+#
+# Uso, no repositório que quer o check:
+#
+#   on:
+#     pull_request:
+#       types: [opened, edited, reopened, synchronize]
+#       branches: [develop, main]
+#
+#   jobs:
+#     titulo:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/validar-titulo.yml@main
+#
+# O check fica "titulo / Título no padrão". O tipo edited faz o check rodar
+# de novo quando alguém corrige o título, sem commit novo.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner do job. Repositório privado usa o runner próprio (self-hosted)."
+        type: string
+        default: ubuntu-24.04
+
+jobs:
+  validar:
+    name: Título no padrão
+    runs-on: ${{ inputs.runs-on }}
+    permissions: {}
+    timeout-minutes: 2
+
+    steps:
+      # O título vem por variável de ambiente, nunca direto no script:
+      # assim um título com $(...) ou crase não vira comando.
+      - name: Conferir o título
+        shell: bash
+        env:
+          TITULO: ${{ github.event.pull_request.title }}
+          LC_ALL: C.UTF-8
+        run: |
+          tipos='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+          formato="^(${tipos})(\([a-z0-9-]+\))?!?: (.+)$"
+          exemplo='feat(api): adiciona rate limit no serviço de pagamentos'
+
+          falhar() {
+            echo "::error title=Título fora do padrão::$1"
+            {
+              echo "### Título fora do padrão"
+              echo
+              echo "Título: \`${TITULO}\`"
+              echo
+              echo "$1"
+              echo
+              echo "Exemplo: \`${exemplo}\`"
+              echo
+              echo "Tipos: ${tipos//|/, }. Corrija o título do PR: o check roda de novo sozinho."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
+          if [[ ! "$TITULO" =~ $formato ]]; then
+            falhar "Use <tipo>(<escopo>): <descrição>, com um dos tipos aceitos e o escopo em minúsculas."
+          fi
+
+          descricao="${BASH_REMATCH[3]}"
+          primeira="${descricao:0:1}"
+
+          if [[ "$primeira" != "${primeira,,}" ]]; then
+            falhar "A descrição começa com letra minúscula (\"${primeira,,}\", não \"${primeira}\")."
+          fi
+          if [[ "$descricao" == *. ]]; then
+            falhar "A descrição não termina em ponto."
+          fi
+          if (( ${#descricao} > 72 )); then
+            falhar "A descrição tem ${#descricao} caracteres; o limite é 72."
+          fi
+
+          echo "Título no padrão: ${TITULO}"
+          echo "Título no padrão: \`${TITULO}\`" >> "$GITHUB_STEP_SUMMARY"
