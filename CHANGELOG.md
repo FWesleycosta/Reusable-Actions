@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `titulo.yml`: this repository's own pull requests to `develop` and `main`
+  now run `validar-titulo.yml` (local path), and the ruleset `exige-titulo`
+  requires the check "titulo / Título no padrão".
+
 ## [1.4.0] - 2026-12-10
 
 ### Added
