@@ -77,15 +77,15 @@
         "properties": {
           "metadata": {
             "properties": {
-              "name": { "pattern": "^criar-", "description": "Template se chama criar-<coisa> (seção 2.1)" },
-              "title": { "pattern": "^Criar ", "description": "Título do Template é \"Criar <coisa>\" (seção 2.2)" }
+              "name": { "pattern": "^(criar|entrar)-", "description": "Template se chama criar-<coisa> ou, se não cria nada, entrar-<coisa> (seção 2.1)" },
+              "title": { "pattern": "^(Criar|Entrar) ", "description": "Título do Template é \"Criar <coisa>\" ou \"Entrar <coisa>\" (seção 2.2)" }
             }
           },
           "spec": {
             "required": ["type"],
             "properties": {
               "owner": { "enum": ["plataforma", "group:plataforma", "group:default/plataforma"], "description": "Template é sempre do time plataforma (seção 2.2)" },
-              "type": { "anyOf": [{ "$ref": "#/$defs/tipoComponent" }, { "$ref": "#/$defs/tipoResource" }] }
+              "type": { "anyOf": [{ "$ref": "#/$defs/tipoComponent" }, { "$ref": "#/$defs/tipoResource" }, { "const": "acesso", "description": "Template que dá acesso em vez de criar (seção 2.2)" }] }
             }
           }
         }
