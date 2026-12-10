@@ -52,6 +52,12 @@ File: `validar-catalogo.yml`
 
 This workflow checks the repository's Backstage catalog entities against the naming standard (`docs/padroes/nomenclatura.md` in homelab-gitops): required fields, owner is a team, system and domain exist, and type, lifecycle and tags come from the allowed lists. The format rules live in `catalogo/schema.json` and the cross-entity rules in `catalogo/validar.py`. Callers use `@main`, so a rule change reaches every repository at once. Outside the `backstage` repository, the caller must pass `CATALOGO_TOKEN`, a read-only token for the contents of `FWesleycosta/backstage`. Private repositories pass `runs-on: self-hosted`.
 
+### Validate Pull Request Title
+
+File: `validar-titulo.yml`
+
+This workflow checks that the pull request title follows Conventional Commits as defined in the padrao-git skill: `<type>(<scope>)!: <description>`, with one of the types feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, a lowercase scope, and a description that starts in lowercase, has no trailing period and has at most 72 characters. With squash merges the title becomes the commit message, so this keeps the history and the CHANGELOG consistent. The caller should listen to `pull_request` with the `edited` type, so fixing the title runs the check again. The check is named `<job> / Título no padrão`. Private repositories pass `runs-on: self-hosted`.
+
 ## Usage
 
 To use the workflows, add the following code to your main workflow:
@@ -118,5 +124,8 @@ jobs:
     uses: FWesleycosta/Reusable-Actions/.github/workflows/validar-catalogo.yml@main
     secrets:
       CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
+
+  titulo:
+    uses: FWesleycosta/Reusable-Actions/.github/workflows/validar-titulo.yml@main
 ```
 
