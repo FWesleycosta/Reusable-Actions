@@ -1,0 +1,16 @@
+# Confere o título do PR deste repositório contra o Conventional Commits.
+#
+# É o check obrigatório "titulo / Título no padrão" da develop e da main
+# (ruleset exige-titulo). Chama o validar-titulo.yml pelo caminho local,
+# então uma mudança na regra já é testada no próprio PR.
+# O tipo edited faz o check rodar de novo quando o título é corrigido.
+name: Título
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+    branches: [develop, main]
+
+jobs:
+  titulo:
+    uses: ./.github/workflows/validar-titulo.yml
