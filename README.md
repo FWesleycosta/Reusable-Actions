@@ -52,6 +52,8 @@ File: `validar-catalogo.yml`
 
 This workflow checks the repository's Backstage catalog entities against the naming standard (`docs/padroes/nomenclatura.md` in homelab-gitops): required fields, owner is a team, system and domain exist, and type, lifecycle and tags come from the allowed lists. The format rules live in `catalogo/schema.json` and the cross-entity rules in `catalogo/validar.py`. Callers use `@main`, so a rule change reaches every repository at once. Outside the `backstage` repository, the caller must pass `CATALOGO_TOKEN`, a read-only token for the contents of `FWesleycosta/backstage`. Private repositories pass `runs-on: self-hosted`.
 
+The same job has a step named `Dono no padrão` (`catalogo/codeowners.py`): when the repository has a `CODEOWNERS` file, its `*` line must list exactly the people of the Component's `spec.owner`, by GitHub login. For a group owner these are the users with the group in `spec.memberOf` plus the group's `spec.members`; a team with nobody falls back to its parent team. GitHub teams are not used because the repositories live in a personal account. A repository without `CODEOWNERS` passes with a notice.
+
 ### Validate Pull Request Title
 
 File: `validar-titulo.yml`
