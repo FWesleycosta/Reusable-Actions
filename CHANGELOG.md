@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-11
+
 ### Added
 - `validar-catalogo.yml`: step `Dono no padrão` in the `Catálogo no padrão`
   job, backed by `catalogo/codeowners.py`. When the repository has a
