@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-10
+
 ### Added
+- `catalogo/schema.json`: Templates that grant access instead of creating
+  something: `metadata.name` may start with `entrar-`, `metadata.title` with
+  `Entrar `, and `spec.type` accepts `acesso`.
 - `titulo.yml`: this repository's own pull requests to `develop` and `main`
   now run `validar-titulo.yml` (local path), and the ruleset `exige-titulo`
   requires the check "titulo / Título no padrão".
