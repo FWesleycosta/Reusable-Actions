@@ -2,7 +2,9 @@ name: 'Validar catálogo'
 
 # Confere as entidades do catálogo do Backstage contra o padrão de
 # nomenclatura (homelab-gitops, docs/padroes/nomenclatura.md).
-# As regras ficam em catalogo/schema.json e catalogo/validar.py.
+# As regras ficam em catalogo/schema.json e catalogo/validar.py. O passo
+# "Dono no padrão" (catalogo/codeowners.py) confere se o CODEOWNERS lista as
+# pessoas do dono do Component.
 #
 # Uso, no repositório que tem catalog-info.yaml:
 #
@@ -91,4 +93,17 @@ jobs:
             exit 0
           fi
           python .regras-catalogo/catalogo/validar.py \
+            --referencias "$RUNNER_TEMP/entidades.yaml" "${arquivos[@]}"
+
+      # Passo no mesmo job, sem check novo: quem já exige "Catálogo no
+      # padrão" passa a exigir também o CODEOWNERS em dia. Sem CODEOWNERS
+      # no repositório, o passo só avisa.
+      - name: Dono no padrão
+        run: |
+          mapfile -t arquivos < <(git ls-files | grep -E '(^|/)catalog-info\.yaml$' | grep -v '/skeleton/')
+          if [ ${#arquivos[@]} -eq 0 ]; then
+            echo "Sem catalog-info.yaml: nada a conferir."
+            exit 0
+          fi
+          python .regras-catalogo/catalogo/codeowners.py \
             --referencias "$RUNNER_TEMP/entidades.yaml" "${arquivos[@]}"

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-11
+
+### Added
+- `validar-catalogo.yml`: step `Dono no padrão` in the `Catálogo no padrão`
+  job, backed by `catalogo/codeowners.py`. When the repository has a
+  `CODEOWNERS` file, its `*` line must list the GitHub logins of the
+  Component owner's people in the catalog (an empty team falls back to its
+  parent). Repositories without `CODEOWNERS` pass with a notice.
+
 ## [1.6.0] - 2026-12-11
 
 ### Added
