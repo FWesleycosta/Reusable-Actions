@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-11
+
+### Added
+- `catalogo/schema.json`: a Template's `metadata.title` may also start with
+  `Solicitar `, for access requests that need approval (for example,
+  "Solicitar acesso a um time"). The `metadata.name` rule does not change.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added

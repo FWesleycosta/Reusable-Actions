@@ -78,7 +78,7 @@
           "metadata": {
             "properties": {
               "name": { "pattern": "^(criar|entrar)-", "description": "Template se chama criar-<coisa> ou, se não cria nada, entrar-<coisa> (seção 2.1)" },
-              "title": { "pattern": "^(Criar|Entrar) ", "description": "Título do Template é \"Criar <coisa>\" ou \"Entrar <coisa>\" (seção 2.2)" }
+              "title": { "pattern": "^(Criar|Entrar|Solicitar) ", "description": "Título do Template é \"Criar <coisa>\", \"Entrar <coisa>\" ou \"Solicitar <coisa>\" (seção 2.2)" }
             }
           },
           "spec": {
