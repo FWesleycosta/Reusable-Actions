@@ -60,6 +60,12 @@ File: `validar-titulo.yml`
 
 This workflow checks that the pull request title follows Conventional Commits as defined in the padrao-git skill: `<type>(<scope>)!: <description>`, with one of the types feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, a lowercase scope, and a description that starts in lowercase, has no trailing period and has at most 72 characters. With squash merges the title becomes the commit message, so this keeps the history and the CHANGELOG consistent. The caller should listen to `pull_request` with the `edited` type, so fixing the title runs the check again. The check is named `<job> / Título no padrão`. Private repositories pass `runs-on: self-hosted`.
 
+### Image in Production
+
+File: `imagem-no-ar.yml`
+
+This workflow scans, with Trivy, the image that is running in production: it reads the image and tag from `servicos/<repo>/kustomization.yaml` in `FWesleycosta/homelab-gitops` and uploads the SARIF to the repository's code scanning under the category `imagem-no-ar`. Only CRITICAL and HIGH findings that have a published fix become alerts, the same bar as the pull request scan in the service template. Each upload replaces the previous one of that category, so a finding that disappears is marked fixed. A service that was never published ends green with a notice. The caller runs it on a weekly `schedule` and on `workflow_dispatch`, grants `contents: read`, `packages: read` and `security-events: write`, and passes `CATALOGO_TOKEN`, which must also read the contents of `homelab-gitops`. The service page in the portal reads the open alerts of this category.
+
 ## Usage
 
 To use the workflows, add the following code to your main workflow:
