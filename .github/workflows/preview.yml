@@ -1,0 +1,220 @@
+name: 'Preview'
+
+# Ambiente efêmero por pull request, lógica da esteira Preview do modelo
+# criar-servico; o repositório do serviço só chama este arquivo.
+#
+#   rótulo `preview` no PR  -> testa, publica ghcr.io/<dono>/<repo>:pr-<n>-<sha>
+#                              e grava os manifests no branch ambiente/pr-<n>
+#   novo commit no PR       -> atualiza o mesmo ambiente
+#   PR fechado ou sem rótulo -> apaga o branch; o Argo CD apaga o ambiente
+#   workflow_dispatch        -> só cria o rótulo `preview` (o template do
+#                              Backstage dispara uma vez, na criação)
+#
+# O ApplicationSet previews (homelab-gitops, argocd/config/previews.yaml) cria
+# a Application app-<repo>-pr-<n> para cada PR com o rótulo, lendo o branch
+# ambiente/pr-<n>. O endereço é https://<repo>-pr-<n>.apps.lab.local.
+# PRs vindos de fork ficam de fora: não recebem permissão de escrita.
+#
+# A concurrency fica no arquivo que chama: repetida aqui com o mesmo grupo,
+# uma execução esperaria a outra para sempre.
+#
+# Uso, no repositório do serviço:
+#
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+#     workflow_dispatch:
+#   concurrency:
+#     group: preview-${{ github.event.number || github.run_id }}
+#     cancel-in-progress: true
+#   jobs:
+#     preview:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/preview.yml@main
+#       permissions:
+#         contents: write
+#         issues: write
+#         packages: write
+#         pull-requests: write
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PR: ${{ github.event.number }}
+  RAMO: ambiente/pr-${{ github.event.number }}
+  NAMESPACE: app-${{ github.event.repository.name }}-pr-${{ github.event.number }}
+  HOST: ${{ github.event.repository.name }}-pr-${{ github.event.number }}.apps.lab.local
+
+jobs:
+  rotulo:
+    name: Cria o rótulo preview
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Cria ou atualiza o rótulo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create preview --repo "$GITHUB_REPOSITORY" --force --color 0E8A16             --description "Sobe um ambiente efêmero do PR em <repo>-pr-<n>.apps.lab.local"
+
+  publicar:
+    name: Sobe o preview
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'preview') &&
+      github.event.action != 'unlabeled' && github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+    environment:
+      name: preview-pr-${{ github.event.number }}
+      url: https://${{ github.event.repository.name }}-pr-${{ github.event.number }}.apps.lab.local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      # O ghcr.io só aceita minúsculas.
+      - name: Nome da imagem
+        id: nome
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "imagem=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=pr-${PR}-${SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Testes
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: teste
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Entra no ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Imagem
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          provenance: false
+          sbom: false
+          build-args: VERSAO=${{ steps.nome.outputs.tag }}
+          tags: ${{ steps.nome.outputs.imagem }}:${{ steps.nome.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Os mesmos manifests de produção, com três ajustes: 1 réplica, sem HPA
+      # e PDB, e o host do PR. O Namespace vai junto para o Argo CD apagá-lo
+      # quando o PR fechar.
+      - name: Renderiza os manifests do preview
+        env:
+          IMAGEM: ${{ steps.nome.outputs.imagem }}
+          TAG: ${{ steps.nome.outputs.tag }}
+          SERVICO: ${{ github.event.repository.name }}
+        run: |
+          yq -i '.images[0].newName = strenv(IMAGEM) | .images[0].newTag = strenv(TAG)' deploy/kustomization.yaml
+          {
+            echo "# Preview do PR #${PR}, gerado pela CI a partir de deploy/ (${TAG})."
+            echo "# Some quando o PR fechar. Não edite."
+            yq -n '.apiVersion = "v1" | .kind = "Namespace" | .metadata.name = strenv(NAMESPACE)
+              | .metadata.labels."gateway-access" = "true"
+              | .metadata.labels."lab.local/servico" = strenv(SERVICO)
+              | .metadata.labels."lab.local/preview" = "true"'
+            echo "---"
+            kubectl kustomize deploy | yq '
+              select(.kind != "HorizontalPodAutoscaler" and .kind != "PodDisruptionBudget")
+              | (select(.kind == "Deployment") | .spec.replicas) = 1
+              | (select(.kind == "HTTPRoute") | .spec.hostnames) = [strenv(HOST)]
+            '
+          } > "$RUNNER_TEMP/manifests.yaml"
+          cat "$RUNNER_TEMP/manifests.yaml"
+
+      - name: Grava no branch do preview
+        env:
+          TAG: ${{ steps.nome.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git reset -q --hard
+          if git ls-remote --exit-code --heads origin "$RAMO" >/dev/null; then
+            git fetch -q origin "$RAMO"
+            git switch -q -C "$RAMO" FETCH_HEAD
+          else
+            git switch -q --orphan "$RAMO"
+          fi
+          git rm -rq --ignore-unmatch .
+          cp "$RUNNER_TEMP/manifests.yaml" manifests.yaml
+          git add manifests.yaml
+          if git diff --cached --quiet; then
+            echo "Nada mudou nos manifests."
+            exit 0
+          fi
+          git commit -q -m "preview: ${TAG}"
+          git push -q origin "$RAMO"
+
+      - name: Comenta o endereço no PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.nome.outputs.tag }}
+        run: |
+          CORPO="### Preview no ar
+
+          | | |
+          | --- | --- |
+          | Endereço | https://${HOST} |
+          | Imagem | \`${TAG}\` |
+          | Argo CD | https://argocd.lab.local/applications/argocd/${NAMESPACE} |
+
+          Atualiza a cada commit e some quando o PR fechar ou perder o rótulo \`preview\`.
+          Leva 1 a 3 minutos depois do fim da CI."
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "$CORPO" \
+            || gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$CORPO"
+
+  remover:
+    name: Remove o preview
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'closed' ||
+       (github.event.action == 'unlabeled' && github.event.label.name == 'preview'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Sem o branch, o ApplicationSet já tirou a Application (o PR fechou ou
+      # perdeu o rótulo); apagar o branch só limpa o repositório.
+      - name: Apaga o branch do preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${RAMO}" 2>/dev/null; then
+            echo "Branch ${RAMO} apagado."
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Preview removido: o ambiente \`${NAMESPACE}\` sai do cluster em até 3 minutos."
+          else
+            echo "Não havia branch ${RAMO}."
+          fi

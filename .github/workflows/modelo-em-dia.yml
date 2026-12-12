@@ -1,0 +1,178 @@
+name: 'Modelo em dia'
+
+# Compara os arquivos gerenciados do serviço (workflows, template de PR e
+# dependabot.yml) com o modelo criar-servico do backstage e, se houver
+# diferença, abre ou atualiza a issue "Modelo em dia" com o diff e o comando
+# que aplica tudo. Sem diferença, fecha a issue.
+#
+# Detecta e não grava: o GITHUB_TOKEN não pode alterar .github/workflows/,
+# e um PR aberto por ele não rodaria os checks obrigatórios. Quem aplica é a
+# pessoa, no próprio login. A comparação fica em modelo/comparar.py.
+#
+# Uso, no repositório do serviço:
+#
+#   on:
+#     schedule:
+#       - cron: '0 9 * * 1'
+#     workflow_dispatch:
+#   jobs:
+#     modelo:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/modelo-em-dia.yml@main
+#       permissions:
+#         contents: read
+#         issues: write
+#       secrets:
+#         CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
+
+on:
+  workflow_call:
+    inputs:
+      modelo-ref:
+        description: "Ref do backstage de onde vem o modelo."
+        type: string
+        default: develop
+      versao:
+        description: "Ref do Reusable-Actions de onde vem o comparar.py."
+        type: string
+        default: main
+      runs-on:
+        description: "Runner do job."
+        type: string
+        default: ubuntu-24.04
+    secrets:
+      CATALOGO_TOKEN:
+        required: true
+        description: "Token só de leitura do conteúdo do FWesleycosta/backstage (e do homelab-gitops)."
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  comparar:
+    name: Modelo em dia
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ROTULO: modelo-em-dia
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: servico
+
+      - name: Baixar o modelo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FWesleycosta/backstage
+          ref: ${{ inputs.modelo-ref }}
+          token: ${{ secrets.CATALOGO_TOKEN }}
+          persist-credentials: false
+          path: modelo
+          sparse-checkout: catalog/templates/criar-servico/skeleton
+
+      - name: Baixar o comparador
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FWesleycosta/Reusable-Actions
+          ref: ${{ inputs.versao }}
+          persist-credentials: false
+          path: regras
+          sparse-checkout: modelo
+
+      - name: Comparar
+        id: comparar
+        run: |
+          python3 regras/modelo/comparar.py \
+            --modelo modelo/catalog/templates/criar-servico/skeleton \
+            --repo servico \
+            --saida "$RUNNER_TEMP/modelo" > "$RUNNER_TEMP/arquivos.txt"
+          total=$(grep -c . "$RUNNER_TEMP/arquivos.txt" || true)
+          echo "total=${total}" >> "$GITHUB_OUTPUT"
+          if [ "$total" -gt 0 ]; then
+            tar -czf "$RUNNER_TEMP/modelo-em-dia.tar.gz" -C "$RUNNER_TEMP/modelo/arquivos" .
+          fi
+
+      # tar em vez dos arquivos soltos: o artefato guarda o caminho a partir
+      # da pasta em comum, e com um arquivo só o .github/ se perderia.
+      - name: Guardar os arquivos do modelo
+        if: steps.comparar.outputs.total != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: modelo-em-dia
+          path: ${{ runner.temp }}/modelo-em-dia.tar.gz
+          retention-days: 30
+
+      - name: Abrir ou atualizar a issue
+        if: steps.comparar.outputs.total != '0'
+        env:
+          TOTAL: ${{ steps.comparar.outputs.total }}
+          RUN: ${{ github.run_id }}
+          REF: ${{ inputs.modelo-ref }}
+        run: |
+          gh label create "$ROTULO" --repo "$GITHUB_REPOSITORY" --force --color FBCA04 \
+            --description "Arquivos do serviço atrás do modelo criar-servico" >/dev/null
+          corpo="$RUNNER_TEMP/corpo.md"
+          diff="$RUNNER_TEMP/modelo/modelo-em-dia.diff"
+          {
+            echo "O modelo criar-servico (backstage, \`${REF}\`) mudou e ${TOTAL} arquivo(s) deste serviço ficaram para trás:"
+            echo
+            sed 's/^/- `/; s/$/`/' "$RUNNER_TEMP/arquivos.txt"
+            echo
+            echo "### Como aplicar"
+            echo
+            echo "Numa branch saída da \`develop\`, na raiz do repositório:"
+            echo
+            echo '```bash'
+            echo "gh run download ${RUN} -R ${GITHUB_REPOSITORY} -n modelo-em-dia -D /tmp/modelo-em-dia && tar -xzf /tmp/modelo-em-dia/modelo-em-dia.tar.gz"
+            echo '```'
+            echo
+            echo "Confira o \`git diff\`, faça o commit (\`chore(modelo): traz as melhorias do modelo\`) e abra o PR para a \`develop\`."
+            echo "Se a diferença num arquivo é de propósito, ponha o caminho em \`.github/modelo-ignorar\`."
+            echo
+            echo "<details><summary>Diferenças</summary>"
+            echo
+            echo '```diff'
+            head -c 50000 "$diff"
+            echo
+            echo '```'
+            echo
+            if [ "$(wc -c < "$diff")" -gt 50000 ]; then
+              echo "Diff cortado em 50 mil caracteres; o comando acima traz tudo."
+            fi
+            echo "</details>"
+            echo
+            echo "Atualizada pela esteira Modelo em dia: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN}"
+          } > "$corpo"
+          numero=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$ROTULO" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$numero" ]; then
+            gh issue edit "$numero" --repo "$GITHUB_REPOSITORY" --body-file "$corpo" >/dev/null
+            echo "Issue #${numero} atualizada."
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Modelo em dia: melhorias do modelo para trazer" \
+              --label "$ROTULO" --body-file "$corpo"
+          fi
+          {
+            echo "### Modelo em dia"
+            echo
+            echo "${TOTAL} arquivo(s) atrás do modelo; detalhes na issue com o rótulo \`${ROTULO}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fechar a issue
+        if: steps.comparar.outputs.total == '0'
+        run: |
+          numero=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$ROTULO" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          if [ -n "$numero" ]; then
+            gh issue close "$numero" --repo "$GITHUB_REPOSITORY" --comment "Em dia com o modelo."
+          fi
+          echo "### Modelo em dia" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "Os arquivos gerenciados estão iguais ao modelo." >> "$GITHUB_STEP_SUMMARY"

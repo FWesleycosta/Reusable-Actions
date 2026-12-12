@@ -1,0 +1,148 @@
+name: 'Entrega do serviço'
+description: >-
+  Lint, testes, imagem e análise da imagem com o Trivy; fora do PR, publica
+  ghcr.io/<dono>/<repo>:sha-<commit>. Passo único do job "Testes e imagem"
+  da esteira Entrega do modelo criar-servico.
+
+# Composite, e não workflow reutilizável, para o job continuar se chamando
+# "Testes e imagem" no repositório do serviço: é o nome do check obrigatório
+# da develop e da main. Num workflow reutilizável o check viraria
+# "<job> / Testes e imagem" e a proteção das branches teria de mudar.
+#
+# O job que chama precisa de contents: read e packages: write.
+#
+# Uso:
+#
+#   jobs:
+#     imagem:
+#       name: Testes e imagem
+#       runs-on: ubuntu-24.04
+#       permissions:
+#         contents: read
+#         packages: write
+#       steps:
+#         - uses: FWesleycosta/Reusable-Actions/.github/actions/entrega@main
+
+inputs:
+  token:
+    description: "Token para publicar no ghcr.io."
+    default: ${{ github.token }}
+
+outputs:
+  imagem:
+    description: "ghcr.io/<dono>/<repo>, em minúsculas."
+    value: ${{ steps.nome.outputs.imagem }}
+  tag:
+    description: "sha-<commit curto>."
+    value: ${{ steps.nome.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    # O ghcr.io só aceita minúsculas.
+    - name: Nome da imagem
+      id: nome
+      shell: bash
+      run: |
+        echo "imagem=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    # Lint e testes rodam dentro do Dockerfile (estágios `lint` e `teste`):
+    # o mesmo ambiente na máquina de quem desenvolve e aqui. Se o lint
+    # falhar, o check "Testes e imagem" falha e o merge fica barrado.
+    - name: Lint
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        target: lint
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Testes
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        target: teste
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Entra no ghcr.io
+      if: github.event_name != 'pull_request'
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.token }}
+
+    - name: Tags e labels
+      id: meta
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      with:
+        images: ${{ steps.nome.outputs.imagem }}
+        tags: |
+          type=sha,prefix=sha-
+          type=ref,event=branch
+
+    # A imagem fica no Docker da máquina (load) para ser analisada antes de
+    # sair: só é publicada no passo "Publica a imagem", fora do PR.
+    # provenance e sbom desligados: cada um vira uma versão sem tag no ghcr.io.
+    - name: Imagem
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        load: true
+        provenance: false
+        sbom: false
+        build-args: VERSAO=${{ steps.nome.outputs.tag }}
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    # Barra o merge quando a imagem tem falha de segurança CRITICAL ou HIGH
+    # que já tem correção, no sistema da imagem ou numa dependência. A tabela
+    # no log diz o pacote e a versão que corrige. Falha sem correção não barra.
+    - name: Análise da imagem
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        image-ref: ${{ steps.nome.outputs.imagem }}:${{ steps.nome.outputs.tag }}
+        version: v0.77.0
+        severity: CRITICAL,HIGH
+        ignore-unfixed: true
+        exit-code: '1'
+
+    - name: Publica a imagem
+      if: github.event_name != 'pull_request'
+      shell: bash
+      env:
+        TAGS: ${{ steps.meta.outputs.tags }}
+      run: |
+        while read -r tag; do
+          [ -n "$tag" ] || continue
+          docker push "$tag"
+        done <<< "$TAGS"
+
+    - name: Como publicar
+      if: github.event_name != 'pull_request'
+      shell: bash
+      env:
+        IMAGEM: ${{ steps.nome.outputs.imagem }}
+        TAG: ${{ steps.nome.outputs.tag }}
+      run: |
+        {
+          echo "### Imagem publicada"
+          echo
+          echo "\`${IMAGEM}:${TAG}\`"
+          echo
+          echo "Para pôr no ar, abra um PR no homelab-gitops trocando, em"
+          echo "\`servicos/${GITHUB_REPOSITORY#*/}/kustomization.yaml\`:"
+          echo
+          echo "- \`ref=\` para \`${GITHUB_SHA}\`"
+          echo "- \`newTag:\` para \`${TAG}\`"
+        } >> "$GITHUB_STEP_SUMMARY"

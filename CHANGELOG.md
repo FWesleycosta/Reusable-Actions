@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `.github/actions/entrega`: composite action with the logic of the
+  `Entrega` pipeline of the `criar-servico` template (lint, tests, image,
+  Trivy scan, publish). The service job keeps the name `Testes e imagem`.
+- `tag-e-release.yml` and `preview.yml`: reusable workflows with the logic
+  of the template's `Release` and `Preview` pipelines.
+- `modelo-em-dia.yml` and `modelo/comparar.py`: weekly comparison of the
+  service's managed files with the template; opens, updates or closes the
+  issue labeled `modelo-em-dia`.
+
 ## [1.8.0] - 2026-12-12
 
 ### Added
