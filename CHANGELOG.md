@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12
+
+### Added
+- `preview.yml`: at most `limite` open previews per service (input,
+  default 3); a newer pull request loses the `preview` label and gets a
+  comment. Each preview namespace gets a ResourceQuota and a LimitRange.
+
 ## [1.9.0] - 2026-12-12
 
 ### Added
