@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-12
+
 ### Added
 - `.github/actions/entrega`: composite action with the logic of the
   `Entrega` pipeline of the `criar-servico` template (lint, tests, image,
