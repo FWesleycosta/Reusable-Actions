@@ -1,9 +1,12 @@
 name: 'Modelo em dia'
 
-# Compara os arquivos gerenciados do serviço (workflows, template de PR e
-# dependabot.yml) com o modelo criar-servico do backstage e, se houver
-# diferença, abre ou atualiza a issue "Modelo em dia" com o diff e o comando
-# que aplica tudo. Sem diferença, fecha a issue.
+# Compara os arquivos gerenciados do serviço (workflows, template de PR,
+# dependabot.yml e o CODEOWNERS, calculado do dono no catálogo) com o modelo
+# criar-servico do backstage e, se houver diferença, abre ou atualiza a
+# issue "Modelo em dia" com o diff e o comando que aplica tudo. Sem
+# diferença, fecha a issue. Quando o CODEOWNERS muda, o time mudou: a issue
+# traz também os comandos que ajustam a revisão obrigatória na proteção da
+# develop e da main (com 2 ou mais pessoas, 1 aprovação do dono).
 #
 # Detecta e não grava: o GITHUB_TOKEN não pode alterar .github/workflows/,
 # e um PR aberto por ele não rodaria os checks obrigatórios. Quem aplica é a
@@ -86,13 +89,24 @@ jobs:
           ref: ${{ inputs.versao }}
           persist-credentials: false
           path: regras
-          sparse-checkout: modelo
+          sparse-checkout: |
+            modelo
+            catalogo
+
+      - name: Preparar o Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar as dependências
+        run: pip install --quiet pyyaml
 
       - name: Comparar
         id: comparar
         run: |
-          python3 regras/modelo/comparar.py \
+          python regras/modelo/comparar.py \
             --modelo modelo/catalog/templates/criar-servico/skeleton \
+            --catalogo modelo/catalog/entities.yaml \
             --repo servico \
             --saida "$RUNNER_TEMP/modelo" > "$RUNNER_TEMP/arquivos.txt"
           total=$(grep -c . "$RUNNER_TEMP/arquivos.txt" || true)
@@ -138,6 +152,25 @@ jobs:
             echo "Confira o \`git diff\`, faça o commit (\`chore(modelo): traz as melhorias do modelo\`) e abra o PR para a \`develop\`."
             echo "Se a diferença num arquivo é de propósito, ponha o caminho em \`.github/modelo-ignorar\`."
             echo
+            revisores="$RUNNER_TEMP/modelo/revisores.txt"
+            if [ -f "$revisores" ]; then
+              pessoas=$(cat "$revisores")
+              if [ "$pessoas" -ge 2 ]; then
+                aprovacoes=1; dono=true
+                regra="o dono tem ${pessoas} pessoas, então o PR passa a precisar de 1 aprovação de alguém do CODEOWNERS (quem abre não aprova o próprio PR)"
+              else
+                aprovacoes=0; dono=false
+                regra="o dono tem 1 pessoa, então a revisão obrigatória fica desligada (ninguém aprova o próprio PR)"
+              fi
+              echo "### Proteção das branches"
+              echo
+              echo "O CODEOWNERS mudou: ${regra}. Depois do merge, alguém com admin no repositório roda:"
+              echo
+              echo '```bash'
+              echo "for b in develop main; do gh api -X PATCH repos/${GITHUB_REPOSITORY}/branches/\$b/protection/required_pull_request_reviews -F required_approving_review_count=${aprovacoes} -F require_code_owner_reviews=${dono} >/dev/null && echo \"\$b ok\"; done"
+              echo '```'
+              echo
+            fi
             echo "<details><summary>Diferenças</summary>"
             echo
             echo '```diff'
