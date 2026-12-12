@@ -120,6 +120,8 @@ jobs:
           severity: ${{ inputs.severidade }}
           ignore-unfixed: true
           format: sarif
+          # Sem isto o SARIF leva todas as severidades, inclusive UNKNOWN.
+          limit-severities-for-sarif: true
           output: trivy-imagem-no-ar.sarif
           exit-code: '0'
 
