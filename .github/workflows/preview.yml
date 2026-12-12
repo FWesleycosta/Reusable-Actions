@@ -15,6 +15,13 @@ name: 'Preview'
 # ambiente/pr-<n>. O endereço é https://<repo>-pr-<n>.apps.lab.local.
 # PRs vindos de fork ficam de fora: não recebem permissão de escrita.
 #
+# Freio para o worker1 (I25): no máximo `limite` previews abertos por serviço
+# (os PRs mais antigos têm a vaga; o que passa perde o rótulo e recebe um
+# comentário, então o Argo CD nem cria a Application), e cada namespace de
+# preview leva ResourceQuota (4 pods, 500m de CPU e 256 Mi de memória
+# pedidos, 512 Mi de limite) e LimitRange (padrão para contêiner sem
+# resources). Pior caso: 512 Mi x limite por serviço.
+#
 # A concurrency fica no arquivo que chama: repetida aqui com o mesmo grupo,
 # uma execução esperaria a outra para sempre.
 #
@@ -38,6 +45,11 @@ name: 'Preview'
 
 on:
   workflow_call:
+    inputs:
+      limite:
+        description: "Máximo de previews abertos ao mesmo tempo neste serviço."
+        type: number
+        default: 3
 
 permissions:
   contents: read
@@ -67,13 +79,55 @@ jobs:
         run: |
           gh label create preview --repo "$GITHUB_REPOSITORY" --force --color 0E8A16             --description "Sobe um ambiente efêmero do PR em <repo>-pr-<n>.apps.lab.local"
 
-  publicar:
-    name: Sobe o preview
+  # Os PRs abertos com o rótulo, do mais antigo ao mais novo: só os
+  # `limite` primeiros sobem. O que passa perde o rótulo (o GITHUB_TOKEN não
+  # dispara outra execução) e recebe o comentário.
+  vaga:
+    name: Confere a vaga
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'preview') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview') &&
       github.event.action != 'unlabeled' && github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    outputs:
+      cabe: ${{ steps.vaga.outputs.cabe }}
+    steps:
+      - name: Conta os previews abertos
+        id: vaga
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMITE: ${{ inputs.limite }}
+        run: |
+          mapfile -t abertos < <(gh pr list --repo "$GITHUB_REPOSITORY" --label preview --state open \
+            --limit 100 --json number --jq 'map(.number) | sort | .[]')
+          posicao=0
+          for n in "${abertos[@]}"; do
+            posicao=$((posicao + 1))
+            [ "$n" = "$PR" ] && break
+          done
+          if [ "$posicao" -le "$LIMITE" ]; then
+            echo "cabe=true" >> "$GITHUB_OUTPUT"
+            echo "Vaga ${posicao} de ${LIMITE}."
+            exit 0
+          fi
+          echo "cabe=false" >> "$GITHUB_OUTPUT"
+          outros=$(printf '#%s, ' "${abertos[@]:0:$LIMITE}")
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label preview >/dev/null
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "### Preview não subiu
+
+          Este serviço já está no limite de ${LIMITE} preview(s) aberto(s) ao mesmo tempo (${outros%, }), para não apertar o cluster.
+          Tire o rótulo \`preview\` de um deles (ou feche-o) e ponha o rótulo de novo aqui."
+          echo "::notice::Sem vaga: ${#abertos[@]} PRs com o rótulo e limite ${LIMITE}; rótulo retirado do #${PR}."
+
+  publicar:
+    name: Sobe o preview
+    needs: vaga
+    if: needs.vaga.outputs.cabe == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -128,8 +182,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       # Os mesmos manifests de produção, com três ajustes: 1 réplica, sem HPA
-      # e PDB, e o host do PR. O Namespace vai junto para o Argo CD apagá-lo
-      # quando o PR fechar.
+      # e PDB, e o host do PR. O Namespace, a quota e o LimitRange vão juntos
+      # para o Argo CD apagá-los quando o PR fechar.
       - name: Renderiza os manifests do preview
         env:
           IMAGEM: ${{ steps.nome.outputs.imagem }}
@@ -144,6 +198,19 @@ jobs:
               | .metadata.labels."gateway-access" = "true"
               | .metadata.labels."lab.local/servico" = strenv(SERVICO)
               | .metadata.labels."lab.local/preview" = "true"'
+            echo "---"
+            yq -n '.apiVersion = "v1" | .kind = "ResourceQuota"
+              | .metadata.name = "preview" | .metadata.namespace = strenv(NAMESPACE)
+              | .spec.hard."pods" = "4"
+              | .spec.hard."requests.cpu" = "500m"
+              | .spec.hard."requests.memory" = "256Mi"
+              | .spec.hard."limits.memory" = "512Mi"'
+            echo "---"
+            yq -n '.apiVersion = "v1" | .kind = "LimitRange"
+              | .metadata.name = "preview" | .metadata.namespace = strenv(NAMESPACE)
+              | .spec.limits = [{"type": "Container",
+                  "defaultRequest": {"cpu": "10m", "memory": "32Mi"},
+                  "default": {"memory": "128Mi"}}]'
             echo "---"
             kubectl kustomize deploy | yq '
               select(.kind != "HorizontalPodAutoscaler" and .kind != "PodDisruptionBudget")
