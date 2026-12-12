@@ -60,6 +60,18 @@ File: `validar-titulo.yml`
 
 This workflow checks that the pull request title follows Conventional Commits as defined in the padrao-git skill: `<type>(<scope>)!: <description>`, with one of the types feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, a lowercase scope, and a description that starts in lowercase, has no trailing period and has at most 72 characters. With squash merges the title becomes the commit message, so this keeps the history and the CHANGELOG consistent. The caller should listen to `pull_request` with the `edited` type, so fixing the title runs the check again. The check is named `<job> / Título no padrão`. Private repositories pass `runs-on: self-hosted`.
 
+### Service Template Pipelines
+
+Files: `.github/actions/entrega/action.yml`, `tag-e-release.yml`, `preview.yml`
+
+The logic of the pipelines of the `criar-servico` template lives here, so a fix reaches every service without a pull request; the service repository keeps short callers that use `@main`. `entrega` is a composite action, not a reusable workflow, so the service job keeps the name `Testes e imagem`, the required check of `develop` and `main`: it runs lint, tests, the image build, the Trivy scan (CRITICAL and HIGH with a fix block the merge) and, outside pull requests, publishes `ghcr.io/<owner>/<repo>:sha-<commit>`. `tag-e-release.yml` creates the annotated tag and the GitHub Release when a `release/vX.Y.Z` or `hotfix/vX.Y.Z` pull request is merged into `main`. `preview.yml` runs the per-pull-request environment behind the `preview` label; the caller keeps the `concurrency` block, because the same group in both files would deadlock.
+
+### Template Up to Date
+
+File: `modelo-em-dia.yml`
+
+This workflow compares the service's managed files (the workflows and pull request template from the template's `base/.github`, plus the language's `.github/dependabot.yml`) with the `criar-servico` template in `FWesleycosta/backstage` (`develop` by default), using `modelo/comparar.py`. When they differ, it opens or updates an issue labeled `modelo-em-dia` with the diff and a one-line command that downloads the new files from the run artifact; when they match, it closes the issue. It only detects: the `GITHUB_TOKEN` cannot change `.github/workflows/`, and a pull request it opened would not run the required checks. Paths listed in `.github/modelo-ignorar` are skipped. The caller grants `contents: read` and `issues: write` and passes `CATALOGO_TOKEN`.
+
 ### Image in Production
 
 File: `imagem-no-ar.yml`

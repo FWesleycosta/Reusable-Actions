@@ -1,0 +1,109 @@
+name: 'Tag e release'
+
+# Tag anotada vX.Y.Z e GitHub Release quando um PR de release/vX.Y.Z ou
+# hotfix/vX.Y.Z entra na main. Lógica da esteira Release do modelo
+# criar-servico; o repositório do serviço só chama este arquivo.
+#
+# Se a tag ou a Release já existirem (criadas à mão), não faz nada. Depois
+# do merge, a develop fica atrás da main: o portal oferece "Trazer a main
+# para a develop" na aba Esteira CI/CD, que abre o PR com o login da pessoa
+# (um PR aberto por esta esteira não rodaria os checks obrigatórios).
+#
+# Uso, no repositório do serviço:
+#
+#   on:
+#     pull_request:
+#       types: [closed]
+#       branches: [main]
+#   jobs:
+#     release:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/tag-e-release.yml@main
+#       permissions:
+#         contents: write
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Tag e release
+    if: >-
+      github.event.pull_request.merged == true &&
+      (startsWith(github.event.pull_request.head.ref, 'release/v') ||
+       startsWith(github.event.pull_request.head.ref, 'hotfix/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Versão
+        id: versao
+        run: |
+          VERSAO="${BRANCH#*/}"
+          if [[ ! "$VERSAO" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::A branch ${BRANCH} não termina numa versão vX.Y.Z."
+            exit 1
+          fi
+          echo "versao=${VERSAO}" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/${VERSAO}" >/dev/null; then
+            echo "::notice::A tag ${VERSAO} já existe; nada a fazer."
+            echo "existe=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag
+        if: steps.versao.outputs.existe != 'true'
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSAO" -m "release ${VERSAO}"
+          # Alguém pode ter criado a tag à mão depois da conferência acima:
+          # aí ela já vale e a esteira segue.
+          if ! git push origin "$VERSAO"; then
+            if git ls-remote --exit-code --tags origin "refs/tags/${VERSAO}" >/dev/null; then
+              echo "::notice::A tag ${VERSAO} foi criada enquanto a esteira rodava; segue com ela."
+            else
+              exit 1
+            fi
+          fi
+
+      # Notas = trecho "## [X.Y.Z]" do CHANGELOG.md, até a próxima versão.
+      # Sem esse trecho, o GitHub gera as notas pelos PRs.
+      - name: Release
+        if: steps.versao.outputs.existe != 'true'
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: |
+          if gh release view "$VERSAO" >/dev/null 2>&1; then
+            echo "::notice::A Release ${VERSAO} já existe; nada a fazer."
+            exit 0
+          fi
+          NOTAS="$RUNNER_TEMP/notas.md"
+          if [[ -f CHANGELOG.md ]]; then
+            awk -v v="${VERSAO#v}" '
+              index($0, "## [" v "]") == 1 { dentro = 1; next }
+              dentro && /^## \[/ { exit }
+              dentro { print }
+            ' CHANGELOG.md > "$NOTAS"
+          fi
+          if [[ -s "$NOTAS" ]] && grep -q '[^[:space:]]' "$NOTAS"; then
+            gh release create "$VERSAO" --title "$VERSAO" --notes-file "$NOTAS" --verify-tag
+          else
+            echo "::notice::Sem o trecho ${VERSAO#v} no CHANGELOG.md; notas geradas pelo GitHub."
+            gh release create "$VERSAO" --title "$VERSAO" --generate-notes --verify-tag
+          fi
