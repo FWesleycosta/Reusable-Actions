@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-12
+
 ### Added
 - `imagem-no-ar.yml`: weekly Trivy scan of the image running in production
   (tag read from `homelab-gitops`), uploaded to code scanning under the
