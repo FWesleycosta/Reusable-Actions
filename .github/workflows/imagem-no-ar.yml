@@ -1,0 +1,147 @@
+name: 'Imagem no ar'
+
+# Analisa com o Trivy a imagem que está no ar (a tag publicada no
+# homelab-gitops) e manda o resultado para o code scanning do repositório,
+# na categoria "imagem-no-ar". A análise do PR (entrega.yml) olha a imagem
+# nova; esta olha a que já roda, porque falhas novas aparecem depois do deploy.
+#
+# A versão no ar vem de servicos/<repo>/kustomization.yaml no homelab-gitops,
+# (privado), branch develop, a que o Argo CD aplica: o CATALOGO_TOKEN lê esse
+# arquivo. Serviço ainda sem publicação
+# só avisa e termina verde.
+#
+# Cada envio substitui o anterior da mesma categoria: alerta que some do
+# SARIF fica como corrigido no GitHub. A página do serviço no portal lê os
+# alertas abertos da ferramenta Trivy, categoria imagem-no-ar.
+#
+# Uso, no repositório do serviço:
+#
+#   on:
+#     schedule:
+#       - cron: '0 9 * * 1'
+#     workflow_dispatch:
+#   jobs:
+#     imagem:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/imagem-no-ar.yml@v1.8.0
+#       permissions:
+#         contents: read
+#         packages: read
+#         security-events: write
+#       secrets:
+#         CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
+
+on:
+  workflow_call:
+    inputs:
+      servico:
+        description: "Pasta do serviço em servicos/ no homelab-gitops. Padrão: o nome do repositório."
+        type: string
+        default: ''
+      severidade:
+        description: "Severidades que viram alerta (lista do Trivy)."
+        type: string
+        default: CRITICAL,HIGH
+      runs-on:
+        description: "Runner do job."
+        type: string
+        default: ubuntu-24.04
+    secrets:
+      CATALOGO_TOKEN:
+        required: true
+        description: "Token só de leitura do conteúdo do FWesleycosta/backstage e do FWesleycosta/homelab-gitops."
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  analise:
+    name: Imagem no ar
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+
+    steps:
+      # O upload-sarif liga o resultado ao commit do repositório: na rotina
+      # semanal, o da branch padrão.
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Lê imagem e tag do kustomization.yaml do serviço no homelab-gitops.
+      # 404 = serviço ainda não publicado: avisa e para sem erro.
+      - name: Versão no ar
+        id: versao
+        env:
+          TOKEN: ${{ secrets.CATALOGO_TOKEN }}
+          SERVICO: ${{ inputs.servico }}
+        run: |
+          servico="${SERVICO:-${GITHUB_REPOSITORY#*/}}"
+          arquivo="$RUNNER_TEMP/kustomization.yaml"
+          codigo=$(curl -sS -o "$arquivo" -w '%{http_code}' \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/FWesleycosta/homelab-gitops/contents/servicos/${servico}/kustomization.yaml?ref=develop")
+          if [ "$codigo" = "404" ]; then
+            echo "::notice::servicos/${servico} não existe no homelab-gitops: o serviço ainda não foi publicado."
+            echo "publicado=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$codigo" != "200" ]; then
+            echo "::error::Não consegui ler servicos/${servico}/kustomization.yaml no homelab-gitops (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
+            exit 1
+          fi
+          imagem=$(yq '.images[0].name' "$arquivo")
+          tag=$(yq '.images[0].newTag' "$arquivo")
+          if [ -z "$imagem" ] || [ "$imagem" = "null" ] || [ -z "$tag" ] || [ "$tag" = "null" ]; then
+            echo "::error::servicos/${servico}/kustomization.yaml sem images[0].name e newTag."
+            exit 1
+          fi
+          echo "publicado=true" >> "$GITHUB_OUTPUT"
+          echo "imagem=${imagem}:${tag}" >> "$GITHUB_OUTPUT"
+
+      # exit-code 0: aqui não há merge para barrar, o resultado vira alerta.
+      - name: Análise da imagem
+        if: steps.versao.outputs.publicado == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        with:
+          image-ref: ${{ steps.versao.outputs.imagem }}
+          version: v0.77.0
+          severity: ${{ inputs.severidade }}
+          ignore-unfixed: true
+          format: sarif
+          # Sem isto o SARIF leva todas as severidades, inclusive UNKNOWN.
+          limit-severities-for-sarif: true
+          output: trivy-imagem-no-ar.sarif
+          exit-code: '0'
+
+      - name: Envia ao code scanning
+        if: steps.versao.outputs.publicado == 'true'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-imagem-no-ar.sarif
+          category: imagem-no-ar
+
+      - name: Resumo
+        if: steps.versao.outputs.publicado == 'true'
+        env:
+          IMAGEM: ${{ steps.versao.outputs.imagem }}
+        run: |
+          total=$(jq '[.runs[].results[]] | length' trivy-imagem-no-ar.sarif)
+          {
+            echo "### Imagem no ar"
+            echo
+            echo "\`${IMAGEM}\`: ${total} falha(s) com correção publicada."
+            echo
+            echo "Os alertas ficam em Security → Code scanning, categoria imagem-no-ar."
+          } >> "$GITHUB_STEP_SUMMARY"
