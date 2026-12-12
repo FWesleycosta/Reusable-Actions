@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `modelo-em-dia.yml`: also manages `.github/CODEOWNERS` from the
+  Component owner in the catalog; when it changes, the issue adds the
+  commands that set the review rule on the branch protection.
+
 ## [1.10.0] - 2026-12-12
 
 ### Added
