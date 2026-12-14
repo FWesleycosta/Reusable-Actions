@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-14
+
 ### Added
 - `preview.yml`: services requested from Kratix (a `Servico` in
   `kratix-pedidos`, no `deploy/` in the repository) get a preview rendered by
