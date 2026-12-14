@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-14
+
 ### Added
 - `.github/actions/limpeza`: input `arquivo-gitops`, for repositories outside
   the `criar-servico` template, says which `homelab-gitops` file has the
