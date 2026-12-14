@@ -140,9 +140,16 @@ runs:
           echo
           echo "\`${IMAGEM}:${TAG}\`"
           echo
-          echo "Para pôr no ar, abra um PR no homelab-gitops trocando, em"
-          echo "\`servicos/${GITHUB_REPOSITORY#*/}/kustomization.yaml\`:"
-          echo
-          echo "- \`ref=\` para \`${GITHUB_SHA}\`"
-          echo "- \`newTag:\` para \`${TAG}\`"
+          if [ -f deploy/kustomization.yaml ]; then
+            echo "Para pôr no ar, abra um PR no homelab-gitops trocando, em"
+            echo "\`servicos/${GITHUB_REPOSITORY#*/}/kustomization.yaml\`:"
+            echo
+            echo "- \`ref=\` para \`${GITHUB_SHA}\`"
+            echo "- \`newTag:\` para \`${TAG}\`"
+          else
+            echo "Para pôr no ar, publique pela aba Esteira CI/CD do serviço no"
+            echo "portal ou abra um PR no kratix-pedidos trocando, em"
+            echo "\`pedidos/pedidos/servico-${GITHUB_REPOSITORY#*/}.yaml\`, a"
+            echo "\`versao:\` para \`${TAG}\`."
+          fi
         } >> "$GITHUB_STEP_SUMMARY"
