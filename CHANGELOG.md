@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `.github/actions/limpeza`: input `arquivo-gitops`, for repositories outside
+  the `criar-servico` template, says which `homelab-gitops` file has the
+  version in production.
+
+### Changed
+- `.github/actions/limpeza`: needs only `curl` and `jq`, so it also runs on the
+  self-hosted runner. A deletion that fails is a warning, not a failed job.
+
 ## [1.13.1] - 2026-12-14
 
 ### Fixed
