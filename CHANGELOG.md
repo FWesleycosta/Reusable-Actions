@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-14
+
+### Added
+- `preview.yml`: services requested from Kratix (a `Servico` in
+  `kratix-pedidos`, no `deploy/` in the repository) get a preview rendered by
+  the script of the `servico` Promise. Their caller must pass
+  `CATALOGO_TOKEN`. Services with `deploy/` work as before.
+- `imagem-no-ar.yml`: reads the running version from the `Servico` request,
+  falling back to `servicos/<repo>/kustomization.yaml`.
+
+### Changed
+- `.github/actions/entrega`: the summary tells how to publish in the format
+  the service uses.
+
 ## [1.11.0] - 2026-12-12
 
 ### Added
