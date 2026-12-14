@@ -238,8 +238,9 @@ jobs:
       #
       # Serviço do Kratix: o pedido ganha o nome <repo>-pr-<n> e a imagem do
       # PR, e passa pelo script da própria Promise, na imagem que ela fixa. O
-      # namespace app-<repo>-pr-<n> e o host já saem certos. Banco e bucket
-      # ficam de fora: os Secrets deles só existem no namespace de produção.
+      # namespace app-<repo>-pr-<n> e o host já saem certos. Os
+      # recursos (usa) ficam de fora: o Secret do banco só existe no namespace
+      # de produção, e a role da AWS só aceita o serviço de produção.
       - name: Renderiza os manifests do preview
         env:
           FORMATO: ${{ steps.origem.outputs.formato }}
@@ -252,7 +253,7 @@ jobs:
             mkdir -p "$kratix/input" "$kratix/output" "$kratix/metadata"
             NOME="${SERVICO}-pr-${PR}" yq '.metadata.name = strenv(NOME)
               | .spec.imagem = strenv(IMAGEM) | .spec.versao = strenv(TAG)
-              | del(.spec.banco) | del(.spec.bucket)' \
+              | del(.spec.usa)' \
               "$RUNNER_TEMP/servico.yaml" > "$kratix/input/object.yaml"
             render='.spec.workflows.resource.configure[].spec.containers[] | select(.name == "render")'
             script=$(yq "$render | .args[0]" "$RUNNER_TEMP/promise.yaml")
