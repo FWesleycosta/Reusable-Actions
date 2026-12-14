@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-14
+
+### Fixed
+- `preview.yml`: leaves out the resources of the `Servico` request (the new
+  `usa` list, which replaces `banco` and `bucket`). Without this, the preview
+  of a service that uses a database or a bucket would fail.
+
 ## [1.13.0] - 2026-12-14
 
 ### Added
