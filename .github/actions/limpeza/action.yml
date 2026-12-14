@@ -1,0 +1,46 @@
+name: 'Limpeza das imagens'
+description: >-
+  Apaga do ghcr.io as imagens antigas do serviço. Guarda as mais novas e a
+  versão no ar, lida do pedido no kratix-pedidos ou do homelab-gitops.
+
+# O job que chama precisa de packages: write. Se não der para saber qual
+# versão está no ar, nada é apagado e o job termina verde, com um aviso.
+#
+# Uso:
+#
+#   jobs:
+#     limpeza:
+#       runs-on: ubuntu-24.04
+#       permissions:
+#         packages: write
+#       steps:
+#         - uses: FWesleycosta/Reusable-Actions/.github/actions/limpeza@main
+#           with:
+#             token-gitops: ${{ secrets.CATALOGO_TOKEN }}
+
+inputs:
+  manter:
+    description: "Quantas imagens mais novas ficam, além da versão no ar."
+    default: '10'
+  simular:
+    description: "true: só lista o que apagaria."
+    default: 'false'
+  token:
+    description: "Token que apaga no ghcr.io."
+    default: ${{ github.token }}
+  token-gitops:
+    required: true
+    description: "Token só de leitura do conteúdo do FWesleycosta/homelab-gitops (o CATALOGO_TOKEN)."
+
+runs:
+  using: composite
+  steps:
+    - name: Apaga as imagens antigas
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TOKEN_GITOPS: ${{ inputs.token-gitops }}
+        MANTER: ${{ inputs.manter }}
+        SIMULAR: ${{ inputs.simular }}
+        SCRIPT: ${{ github.action_path }}/limpar.sh
+      run: bash "$SCRIPT"
