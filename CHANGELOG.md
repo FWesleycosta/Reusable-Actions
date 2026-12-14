@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-14
+
+### Added
+- `.github/actions/limpeza`: composite action that deletes a service's old
+  images from ghcr.io, keeping the newest ones (`manter`, default 10) and the
+  one in production, however old. When it cannot tell which version is in
+  production, it deletes nothing and ends with a warning.
+
 ## [1.12.0] - 2026-12-14
 
 ### Added
