@@ -15,6 +15,11 @@ name: 'Preview'
 # ambiente/pr-<n>. O endereço é https://<repo>-pr-<n>.apps.lab.local.
 # PRs vindos de fork ficam de fora: não recebem permissão de escrita.
 #
+# Os manifests são os de produção. Serviço pedido ao Kratix: o pedido
+# servico-<repo>.yaml do kratix-pedidos, renderizado pelo script da Promise
+# servico (homelab-gitops). Serviço com deploy/ no repositório: o kustomize
+# dele.
+#
 # Freio para o worker1 (I25): no máximo `limite` previews abertos por serviço
 # (os PRs mais antigos têm a vaga; o que passa perde o rótulo e recebe um
 # comentário, então o Argo CD nem cria a Application), e cada namespace de
@@ -42,6 +47,8 @@ name: 'Preview'
 #         issues: write
 #         packages: write
 #         pull-requests: write
+#       secrets:
+#         CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
 
 on:
   workflow_call:
@@ -50,6 +57,10 @@ on:
         description: "Máximo de previews abertos ao mesmo tempo neste serviço."
         type: number
         default: 3
+    secrets:
+      CATALOGO_TOKEN:
+        required: false
+        description: "Token só de leitura do homelab-gitops. Obrigatório nos serviços pedidos ao Kratix (sem deploy/)."
 
 permissions:
   contents: read
@@ -143,6 +154,46 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
+      # De onde vêm os manifests. Serviço pedido ao Kratix: o Servico em
+      # kratix-pedidos (público) e a Promise servico em homelab-gitops
+      # (privado, lido com o CATALOGO_TOKEN). Serviço com manifests próprios:
+      # deploy/ do repositório. Na migração, o pedido ganha.
+      - name: Origem dos manifests
+        id: origem
+        env:
+          TOKEN_LEITURA: ${{ github.token }}
+          TOKEN_PROMISE: ${{ secrets.CATALOGO_TOKEN }}
+          SERVICO: ${{ github.event.repository.name }}
+        run: |
+          baixa() {
+            curl -sS -o "$3" -w '%{http_code}' -H "Authorization: Bearer $1" \
+              -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/FWesleycosta/$2"
+          }
+          pedido="pedidos/pedidos/servico-${SERVICO}.yaml"
+          codigo=$(baixa "$TOKEN_LEITURA" "kratix-pedidos/contents/${pedido}?ref=main" "$RUNNER_TEMP/servico.yaml")
+          if [ "$codigo" = "404" ]; then
+            if [ -f deploy/kustomization.yaml ]; then
+              echo "formato=deploy" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Não há ${pedido} no kratix-pedidos nem deploy/ aqui: faça o merge do PR que publica o serviço e ponha o rótulo preview de novo."
+            exit 1
+          fi
+          if [ "$codigo" != "200" ]; then
+            echo "::error::Não consegui ler ${pedido} no kratix-pedidos (HTTP ${codigo})."
+            exit 1
+          fi
+          if [ -z "$TOKEN_PROMISE" ]; then
+            echo "::error::O preview.yml deste repositório não passa o secret CATALOGO_TOKEN: atualize-o pelo modelo (issue Modelo em dia)."
+            exit 1
+          fi
+          codigo=$(baixa "$TOKEN_PROMISE" "homelab-gitops/contents/kratix/promises/servico/promise.yaml?ref=develop" "$RUNNER_TEMP/promise.yaml")
+          if [ "$codigo" != "200" ]; then
+            echo "::error::Não consegui ler a Promise servico no homelab-gitops (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
+            exit 1
+          fi
+          echo "formato=servico" >> "$GITHUB_OUTPUT"
+
       # O ghcr.io só aceita minúsculas.
       - name: Nome da imagem
         id: nome
@@ -184,15 +235,54 @@ jobs:
       # Os mesmos manifests de produção, com três ajustes: 1 réplica, sem HPA
       # e PDB, e o host do PR. O Namespace, a quota e o LimitRange vão juntos
       # para o Argo CD apagá-los quando o PR fechar.
+      #
+      # Serviço do Kratix: o pedido ganha o nome <repo>-pr-<n> e a imagem do
+      # PR, e passa pelo script da própria Promise, na imagem que ela fixa. O
+      # namespace app-<repo>-pr-<n> e o host já saem certos. Banco e bucket
+      # ficam de fora: os Secrets deles só existem no namespace de produção.
       - name: Renderiza os manifests do preview
         env:
+          FORMATO: ${{ steps.origem.outputs.formato }}
           IMAGEM: ${{ steps.nome.outputs.imagem }}
           TAG: ${{ steps.nome.outputs.tag }}
           SERVICO: ${{ github.event.repository.name }}
         run: |
-          yq -i '.images[0].newName = strenv(IMAGEM) | .images[0].newTag = strenv(TAG)' deploy/kustomization.yaml
+          if [ "$FORMATO" = "servico" ]; then
+            kratix="$RUNNER_TEMP/kratix"
+            mkdir -p "$kratix/input" "$kratix/output" "$kratix/metadata"
+            NOME="${SERVICO}-pr-${PR}" yq '.metadata.name = strenv(NOME)
+              | .spec.imagem = strenv(IMAGEM) | .spec.versao = strenv(TAG)
+              | del(.spec.banco) | del(.spec.bucket)' \
+              "$RUNNER_TEMP/servico.yaml" > "$kratix/input/object.yaml"
+            render='.spec.workflows.resource.configure[].spec.containers[] | select(.name == "render")'
+            script=$(yq "$render | .args[0]" "$RUNNER_TEMP/promise.yaml")
+            yq_da_promise=$(yq "$render | .image" "$RUNNER_TEMP/promise.yaml")
+            if [ -z "$script" ] || [ "$script" = "null" ]; then
+              echo "::error::A Promise servico não tem mais o contêiner render: ajuste este workflow."
+              exit 1
+            fi
+            docker run --rm --network none --user "$(id -u):$(id -g)" \
+              -v "$kratix/input:/kratix/input:ro" \
+              -v "$kratix/output:/kratix/output" \
+              -v "$kratix/metadata:/kratix/metadata" \
+              --entrypoint sh "$yq_da_promise" -c "$script"
+            # O código lê o nome do serviço na variável SERVICO: sem o -pr-<n>.
+            yq -i '(.spec.template.spec.containers[0].env[] | select(.name == "SERVICO") | .value) = strenv(SERVICO)' \
+              "$kratix/output/manifests/deployment.yaml"
+            # Tamanho grande ocupa a quota inteira com 1 pod: o antigo sai
+            # antes de o novo entrar, senão o segundo commit nunca sobe.
+            if [ "$(yq '.spec.tamanho' "$RUNNER_TEMP/servico.yaml")" = "grande" ]; then
+              yq -i '.spec.strategy = {"type": "Recreate"}' "$kratix/output/manifests/deployment.yaml"
+            fi
+            origem="do pedido servico-${SERVICO}.yaml"
+            yq "." "$kratix"/output/manifests/*.yaml > "$RUNNER_TEMP/producao.yaml"
+          else
+            yq -i '.images[0].newName = strenv(IMAGEM) | .images[0].newTag = strenv(TAG)' deploy/kustomization.yaml
+            origem="de deploy/"
+            kubectl kustomize deploy > "$RUNNER_TEMP/producao.yaml"
+          fi
           {
-            echo "# Preview do PR #${PR}, gerado pela CI a partir de deploy/ (${TAG})."
+            echo "# Preview do PR #${PR}, gerado pela CI a partir ${origem} (${TAG})."
             echo "# Some quando o PR fechar. Não edite."
             yq -n '.apiVersion = "v1" | .kind = "Namespace" | .metadata.name = strenv(NAMESPACE)
               | .metadata.labels."gateway-access" = "true"
@@ -212,11 +302,11 @@ jobs:
                   "defaultRequest": {"cpu": "10m", "memory": "32Mi"},
                   "default": {"memory": "128Mi"}}]'
             echo "---"
-            kubectl kustomize deploy | yq '
-              select(.kind != "HorizontalPodAutoscaler" and .kind != "PodDisruptionBudget")
+            yq '
+              select(.kind != "HorizontalPodAutoscaler" and .kind != "PodDisruptionBudget" and .kind != "Namespace")
               | (select(.kind == "Deployment") | .spec.replicas) = 1
               | (select(.kind == "HTTPRoute") | .spec.hostnames) = [strenv(HOST)]
-            '
+            ' "$RUNNER_TEMP/producao.yaml"
           } > "$RUNNER_TEMP/manifests.yaml"
           cat "$RUNNER_TEMP/manifests.yaml"
 

@@ -1,14 +1,15 @@
 name: 'Imagem no ar'
 
-# Analisa com o Trivy a imagem que está no ar (a tag publicada no
-# homelab-gitops) e manda o resultado para o code scanning do repositório,
+# Analisa com o Trivy a imagem que está no ar (a versão publicada pelo
+# GitOps) e manda o resultado para o code scanning do repositório,
 # na categoria "imagem-no-ar". A análise do PR (entrega.yml) olha a imagem
 # nova; esta olha a que já roda, porque falhas novas aparecem depois do deploy.
 #
-# A versão no ar vem de servicos/<repo>/kustomization.yaml no homelab-gitops,
-# (privado), branch develop, a que o Argo CD aplica: o CATALOGO_TOKEN lê esse
-# arquivo. Serviço ainda sem publicação
-# só avisa e termina verde.
+# A versão no ar vem do pedido do serviço no kratix-pedidos (spec.versao de
+# pedidos/pedidos/servico-<repo>.yaml, branch main). Sem pedido, vem de
+# servicos/<repo>/kustomization.yaml no homelab-gitops (privado, branch
+# develop), lido com o CATALOGO_TOKEN. Serviço ainda sem publicação só avisa e
+# termina verde.
 #
 # Cada envio substitui o anterior da mesma categoria: alerta que some do
 # SARIF fica como corrigido no GitHub. A página do serviço no portal lê os
@@ -34,7 +35,7 @@ on:
   workflow_call:
     inputs:
       servico:
-        description: "Pasta do serviço em servicos/ no homelab-gitops. Padrão: o nome do repositório."
+        description: "Nome do serviço no GitOps. Padrão: o nome do repositório."
         type: string
         default: ''
       severidade:
@@ -75,33 +76,45 @@ jobs:
         with:
           persist-credentials: false
 
-      # Lê imagem e tag do kustomization.yaml do serviço no homelab-gitops.
-      # 404 = serviço ainda não publicado: avisa e para sem erro.
+      # Lê imagem e tag do pedido Servico no kratix-pedidos (público) ou, sem
+      # pedido, do kustomization.yaml do serviço no homelab-gitops. 404 nos
+      # dois = serviço ainda não publicado: avisa e para sem erro.
       - name: Versão no ar
         id: versao
         env:
+          TOKEN_LEITURA: ${{ github.token }}
           TOKEN: ${{ secrets.CATALOGO_TOKEN }}
           SERVICO: ${{ inputs.servico }}
         run: |
           servico="${SERVICO:-${GITHUB_REPOSITORY#*/}}"
-          arquivo="$RUNNER_TEMP/kustomization.yaml"
-          codigo=$(curl -sS -o "$arquivo" -w '%{http_code}' \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/FWesleycosta/homelab-gitops/contents/servicos/${servico}/kustomization.yaml?ref=develop")
+          arquivo="$RUNNER_TEMP/versao.yaml"
+          baixa() {
+            curl -sS -o "$arquivo" -w '%{http_code}' -H "Authorization: Bearer $1" \
+              -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/FWesleycosta/$2"
+          }
+          origem="pedidos/pedidos/servico-${servico}.yaml no kratix-pedidos"
+          campo_imagem=.spec.imagem
+          campo_tag=.spec.versao
+          codigo=$(baixa "$TOKEN_LEITURA" "kratix-pedidos/contents/pedidos/pedidos/servico-${servico}.yaml?ref=main")
           if [ "$codigo" = "404" ]; then
-            echo "::notice::servicos/${servico} não existe no homelab-gitops: o serviço ainda não foi publicado."
-            echo "publicado=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            origem="servicos/${servico}/kustomization.yaml no homelab-gitops"
+            campo_imagem='.images[0].name'
+            campo_tag='.images[0].newTag'
+            codigo=$(baixa "$TOKEN" "homelab-gitops/contents/servicos/${servico}/kustomization.yaml?ref=develop")
+            if [ "$codigo" = "404" ]; then
+              echo "::notice::Não há pedido servico-${servico}.yaml no kratix-pedidos nem servicos/${servico} no homelab-gitops: o serviço ainda não foi publicado."
+              echo "publicado=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           if [ "$codigo" != "200" ]; then
-            echo "::error::Não consegui ler servicos/${servico}/kustomization.yaml no homelab-gitops (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
+            echo "::error::Não consegui ler ${origem} (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
             exit 1
           fi
-          imagem=$(yq '.images[0].name' "$arquivo")
-          tag=$(yq '.images[0].newTag' "$arquivo")
+          imagem=$(yq "$campo_imagem" "$arquivo")
+          tag=$(yq "$campo_tag" "$arquivo")
           if [ -z "$imagem" ] || [ "$imagem" = "null" ] || [ -z "$tag" ] || [ "$tag" = "null" ]; then
-            echo "::error::servicos/${servico}/kustomization.yaml sem images[0].name e newTag."
+            echo "::error::${origem} sem a imagem (${campo_imagem}) ou a versão (${campo_tag})."
             exit 1
           fi
           echo "publicado=true" >> "$GITHUB_OUTPUT"
