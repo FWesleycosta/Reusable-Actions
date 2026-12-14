@@ -18,7 +18,15 @@ description: >-
 #           with:
 #             token-gitops: ${{ secrets.CATALOGO_TOKEN }}
 
+# Repositório fora do modelo criar-servico diz onde está a versão dele:
+#
+#           with:
+#             arquivo-gitops: backstage/kustomization.yaml
+
 inputs:
+  arquivo-gitops:
+    description: "Arquivo do homelab-gitops com a versão no ar (newTag). Vazio: o pedido do serviço ou servicos/<repo>/kustomization.yaml."
+    default: ''
   manter:
     description: "Quantas imagens mais novas ficam, além da versão no ar."
     default: '10'
@@ -40,6 +48,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         TOKEN_GITOPS: ${{ inputs.token-gitops }}
+        ARQUIVO_GITOPS: ${{ inputs.arquivo-gitops }}
         MANTER: ${{ inputs.manter }}
         SIMULAR: ${{ inputs.simular }}
         SCRIPT: ${{ github.action_path }}/limpar.sh
