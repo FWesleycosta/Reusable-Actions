@@ -3,12 +3,13 @@ name: 'Imagens das Promises'
 # Imagens dos pipelines das Promises do Kratix: um Dockerfile só, na pasta das
 # Promises, e uma imagem por Promise, em ghcr.io/<dono>/<promise>-pipeline.
 # Duas tags: sha-<commit curto>, que o promise.yaml usa e não muda, e o nome
-# da branch. Só monta as Promises que mudaram; mudança no Dockerfile monta
-# todas, e workflow_dispatch também.
+# da branch. Só monta as Promises que mudaram; mudança no Dockerfile ou em
+# comum/ monta todas, e workflow_dispatch também.
 #
 # No pull request só confere se a imagem é montada, sem publicar. O contexto
 # do build é a pasta <promise>/workflows/resource/configure/<pipeline>/
-# <promise>-pipeline.
+# <promise>-pipeline. A pasta comum/, com o código de todas, vai como segundo
+# contexto: o Dockerfile lê com COPY --from=comum.
 #
 # A concurrency fica no arquivo que chama. Na develop nenhuma execução pode
 # ser cancelada: cada merge publica só o que ele mudou.
@@ -37,7 +38,7 @@ on:
   workflow_call:
     inputs:
       pasta:
-        description: "Pasta das Promises, com o Dockerfile único."
+        description: "Pasta das Promises, com o Dockerfile único e a pasta comum/."
         type: string
         required: true
       runs-on:
@@ -111,7 +112,7 @@ jobs:
           tags: |
             type=sha,prefix=sha-
             type=ref,event=branch
-          # Sem isto, a imagem herda o título e a descrição do yq ou do repositório.
+          # Sem isto, a imagem herda o título e a descrição do repositório.
           labels: |
             org.opencontainers.image.title=${{ matrix.imagem }}
             org.opencontainers.image.description=Pipeline de uma Promise do Kratix no homelab
@@ -121,6 +122,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.pasta }}
+          build-contexts: |
+            comum=${{ inputs.pasta }}/comum
           file: ${{ inputs.pasta }}/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
           provenance: false

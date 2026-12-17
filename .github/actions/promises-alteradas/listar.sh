@@ -10,8 +10,9 @@ main() {
   local pasta itens=()
   for pasta in "$PROMISES"/*/workflows/resource/configure/*/*-pipeline; do
     [ -d "$pasta" ] || continue
-    # O Dockerfile é de todas: mudança nele monta todas.
-    if mudou "$PROMISES/Dockerfile" "$PROMISES/Dockerfile.dockerignore" "$pasta"; then
+    # O Dockerfile e a pasta comum/ são de todas: mudança neles monta todas.
+    if mudou "$PROMISES/Dockerfile" "$PROMISES/Dockerfile.dockerignore" \
+      "$PROMISES/comum" "$pasta"; then
       itens+=("{\"imagem\":\"$(basename "$pasta")\",\"pasta\":\"$pasta\"}")
     fi
   done

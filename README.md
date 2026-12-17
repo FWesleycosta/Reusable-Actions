@@ -82,7 +82,7 @@ This workflow scans, with Trivy, the image that is running in production: it rea
 
 Files: `imagem-promises.yml`, `.github/actions/promises-alteradas/action.yml`
 
-This workflow builds the pipeline images of the Kratix Promises from a single Dockerfile in the Promises folder (`pasta`). Each `<promise>/workflows/resource/configure/<pipeline>/<promise>-pipeline` folder is a build context and becomes `ghcr.io/<owner>/<promise>-pipeline`, tagged `sha-<commit>` and with the branch name. Only the Promises that changed are built; a change in the Dockerfile, or a `workflow_dispatch`, builds all of them. Pull requests build without publishing. The caller keeps the `concurrency` block, grants `packages: write` and passes the runner labels as JSON in `runs-on`.
+This workflow builds the pipeline images of the Kratix Promises from a single Dockerfile in the Promises folder (`pasta`). Each `<promise>/workflows/resource/configure/<pipeline>/<promise>-pipeline` folder is a build context, with the shared `comum/` folder as a second one named `comum`, and becomes `ghcr.io/<owner>/<promise>-pipeline`, tagged `sha-<commit>` and with the branch name. Only the Promises that changed are built; a change in the Dockerfile or in `comum/`, or a `workflow_dispatch`, builds all of them. Pull requests build without publishing. The caller keeps the `concurrency` block, grants `packages: write` and passes the runner labels as JSON in `runs-on`.
 
 ## Usage
 

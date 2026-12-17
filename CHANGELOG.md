@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `imagem-promises.yml`: builds and publishes one image per Kratix Promise from
-  a single Dockerfile, only for the Promises that changed. The list comes from
-  the new composite action `.github/actions/promises-alteradas`.
+  a single Dockerfile, only for the Promises that changed. The shared `comum/`
+  folder is a second build context. The list comes from the new composite action
+  `.github/actions/promises-alteradas`.
 
 ## [1.15.0] - 2026-12-17
 
