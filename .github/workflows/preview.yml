@@ -198,6 +198,58 @@ jobs:
             exit 1
           fi
           echo "formato=servico" >> "$GITHUB_OUTPUT"
+          echo "pasta=${pasta}" >> "$GITHUB_OUTPUT"
+
+      # A Promise servico com o render em Python (imagem servico-pipeline): o
+      # render.py e o que ele usa vêm da develop do homelab-gitops, como o
+      # promise.yaml, e rodam num venv do runner. A imagem é privada, e o
+      # CATALOGO_TOKEN (fine-grained) não entra no ghcr.io. Com o render em
+      # shell, o passo seguinte roda o script do promise.yaml, como antes.
+      - name: Scripts da Promise
+        id: scripts
+        if: steps.origem.outputs.formato == 'servico'
+        env:
+          TOKEN_PROMISE: ${{ secrets.CATALOGO_TOKEN }}
+          PASTA: ${{ steps.origem.outputs.pasta }}
+        run: |
+          render='.spec.workflows.resource.configure[].spec.containers[] | select(.name == "render")'
+          comando=$(yq "$render | .command | join(\" \")" "$RUNNER_TEMP/promise.yaml")
+          if [ "$comando" != "python /scripts/render.py" ]; then
+            echo "Render em shell: roda o script do promise.yaml."
+            echo "python=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          api="https://api.github.com/repos/FWesleycosta/homelab-gitops/contents"
+          promises="$PASTA/promises"
+          pipeline="$promises/servico/workflows/resource/configure/render-servico/servico-pipeline"
+          destino="$RUNNER_TEMP/pipeline"
+          baixa() {
+            curl -sSf -o "$2" -H "Authorization: Bearer $TOKEN_PROMISE" \
+              -H "Accept: application/vnd.github.raw" "$api/$1?ref=develop"
+          }
+          lista() {
+            curl -sSf -H "Authorization: Bearer $TOKEN_PROMISE" "$api/$1?ref=develop" \
+              | jq -r '.[] | select(.type == "file") | .name'
+          }
+          # O mesmo que o Dockerfile põe na imagem: scripts/, resources/ e o
+          # comum.py junto dos scripts.
+          for parte in scripts resources; do
+            mkdir -p "$destino/$parte"
+            for arquivo in $(lista "$pipeline/$parte"); do
+              baixa "$pipeline/$parte/$arquivo" "$destino/$parte/$arquivo"
+            done
+          done
+          baixa "$promises/comum/comum.py" "$destino/scripts/comum.py"
+          # A mesma versão do PyYAML da imagem.
+          baixa "$promises/Dockerfile" "$RUNNER_TEMP/Dockerfile"
+          pyyaml=$(grep -o 'PyYAML==[0-9.]*' "$RUNNER_TEMP/Dockerfile" | head -n 1)
+          if [ -z "$pyyaml" ]; then
+            echo "::error::Não achei a versão do PyYAML no Dockerfile das Promises: ajuste este workflow."
+            exit 1
+          fi
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install --quiet --only-binary=:all: "$pyyaml"
+          echo "python=true" >> "$GITHUB_OUTPUT"
 
       # O ghcr.io só aceita minúsculas.
       - name: Nome da imagem
@@ -242,13 +294,15 @@ jobs:
       # para o Argo CD apagá-los quando o PR fechar.
       #
       # Serviço do Kratix: o pedido ganha o nome <repo>-pr-<n> e a imagem do
-      # PR, e passa pelo script da própria Promise, na imagem que ela fixa. O
-      # namespace app-<repo>-pr-<n> e o host já saem certos. Os
+      # PR, e passa pelo render da própria Promise: o render.py, com o /kratix
+      # trocado por uma pasta do runner, ou o script em shell, na imagem que
+      # ela fixa. O namespace app-<repo>-pr-<n> e o host já saem certos. Os
       # recursos (usa) ficam de fora: o Secret do banco só existe no namespace
       # de produção, e a role da AWS só aceita o serviço de produção.
       - name: Renderiza os manifests do preview
         env:
           FORMATO: ${{ steps.origem.outputs.formato }}
+          PYTHON: ${{ steps.scripts.outputs.python }}
           IMAGEM: ${{ steps.nome.outputs.imagem }}
           TAG: ${{ steps.nome.outputs.tag }}
           SERVICO: ${{ github.event.repository.name }}
@@ -260,18 +314,36 @@ jobs:
               | .spec.imagem = strenv(IMAGEM) | .spec.versao = strenv(TAG)
               | del(.spec.usa)' \
               "$RUNNER_TEMP/servico.yaml" > "$kratix/input/object.yaml"
-            render='.spec.workflows.resource.configure[].spec.containers[] | select(.name == "render")'
-            script=$(yq "$render | .args[0]" "$RUNNER_TEMP/promise.yaml")
-            yq_da_promise=$(yq "$render | .image" "$RUNNER_TEMP/promise.yaml")
-            if [ -z "$script" ] || [ "$script" = "null" ]; then
-              echo "::error::A Promise servico não tem mais o contêiner render: ajuste este workflow."
-              exit 1
+            if [ "$PYTHON" = "true" ]; then
+              KRATIX="$kratix" PIPELINE="$RUNNER_TEMP/pipeline" "$RUNNER_TEMP/py/bin/python" - <<'FIM'
+          import os
+          import sys
+          from pathlib import Path
+
+          pipeline = Path(os.environ["PIPELINE"])
+          sys.path.insert(0, str(pipeline / "scripts"))
+          import comum
+
+          comum.KRATIX = Path(os.environ["KRATIX"])
+          comum.MODELOS = pipeline / "resources"
+          import render
+
+          render.main()
+          FIM
+            else
+              render='.spec.workflows.resource.configure[].spec.containers[] | select(.name == "render")'
+              script=$(yq "$render | .args[0]" "$RUNNER_TEMP/promise.yaml")
+              yq_da_promise=$(yq "$render | .image" "$RUNNER_TEMP/promise.yaml")
+              if [ -z "$script" ] || [ "$script" = "null" ]; then
+                echo "::error::A Promise servico não tem mais o contêiner render: ajuste este workflow."
+                exit 1
+              fi
+              docker run --rm --network none --user "$(id -u):$(id -g)" \
+                -v "$kratix/input:/kratix/input:ro" \
+                -v "$kratix/output:/kratix/output" \
+                -v "$kratix/metadata:/kratix/metadata" \
+                --entrypoint sh "$yq_da_promise" -c "$script"
             fi
-            docker run --rm --network none --user "$(id -u):$(id -g)" \
-              -v "$kratix/input:/kratix/input:ro" \
-              -v "$kratix/output:/kratix/output" \
-              -v "$kratix/metadata:/kratix/metadata" \
-              --entrypoint sh "$yq_da_promise" -c "$script"
             # O código lê o nome do serviço na variável SERVICO: sem o -pr-<n>.
             yq -i '(.spec.template.spec.containers[0].env[] | select(.name == "SERVICO") | .value) = strenv(SERVICO)' \
               "$kratix/output/manifests/deployment.yaml"
