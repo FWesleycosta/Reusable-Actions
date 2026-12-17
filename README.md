@@ -78,6 +78,12 @@ File: `imagem-no-ar.yml`
 
 This workflow scans, with Trivy, the image that is running in production: it reads the image and tag from the service request, `pedidos/pedidos/servico-<repo>.yaml` in `FWesleycosta/kratix-pedidos`, or, without a request, from `servicos/<repo>/kustomization.yaml` in `FWesleycosta/homelab-gitops`, and uploads the SARIF to the repository's code scanning under the category `imagem-no-ar`. Only CRITICAL and HIGH findings that have a published fix become alerts, the same bar as the pull request scan in the service template. Each upload replaces the previous one of that category, so a finding that disappears is marked fixed. A service that was never published ends green with a notice. The caller runs it on a weekly `schedule` and on `workflow_dispatch`, grants `contents: read`, `packages: read` and `security-events: write`, and passes `CATALOGO_TOKEN`, which must also read the contents of `homelab-gitops`. The service page in the portal reads the open alerts of this category.
 
+### Kratix Promise Images
+
+Files: `imagem-promises.yml`, `.github/actions/promises-alteradas/action.yml`
+
+This workflow builds the pipeline images of the Kratix Promises from a single Dockerfile in the Promises folder (`pasta`). Each `<promise>/workflows/resource/configure/<pipeline>/<promise>-pipeline` folder is a build context and becomes `ghcr.io/<owner>/<promise>-pipeline`, tagged `sha-<commit>` and with the branch name. Only the Promises that changed are built; a change in the Dockerfile, or a `workflow_dispatch`, builds all of them. Pull requests build without publishing. The caller keeps the `concurrency` block, grants `packages: write` and passes the runner labels as JSON in `runs-on`.
+
 ## Usage
 
 To use the workflows, add the following code to your main workflow:

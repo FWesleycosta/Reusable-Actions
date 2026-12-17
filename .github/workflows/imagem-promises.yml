@@ -1,0 +1,131 @@
+name: 'Imagens das Promises'
+
+# Imagens dos pipelines das Promises do Kratix: um Dockerfile só, na pasta das
+# Promises, e uma imagem por Promise, em ghcr.io/<dono>/<promise>-pipeline.
+# Duas tags: sha-<commit curto>, que o promise.yaml usa e não muda, e o nome
+# da branch. Só monta as Promises que mudaram; mudança no Dockerfile monta
+# todas, e workflow_dispatch também.
+#
+# No pull request só confere se a imagem é montada, sem publicar. O contexto
+# do build é a pasta <promise>/workflows/resource/configure/<pipeline>/
+# <promise>-pipeline.
+#
+# A concurrency fica no arquivo que chama. Na develop nenhuma execução pode
+# ser cancelada: cada merge publica só o que ele mudou.
+#
+# Uso, no repositório das Promises:
+#
+#   on:
+#     pull_request:
+#       branches: [develop]
+#     push:
+#       branches: [develop]
+#     workflow_dispatch:
+#   concurrency:
+#     group: imagem-promises-${{ github.event.pull_request.number || github.run_id }}
+#     cancel-in-progress: true
+#   jobs:
+#     imagens:
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/imagem-promises.yml@main
+#       permissions:
+#         contents: read
+#         packages: write
+#       with:
+#         pasta: plataforma/kratix/promises
+
+on:
+  workflow_call:
+    inputs:
+      pasta:
+        description: "Pasta das Promises, com o Dockerfile único."
+        type: string
+        required: true
+      runs-on:
+        description: "Labels do runner, em JSON. Repositório privado usa o runner próprio."
+        type: string
+        default: '["ubuntu-24.04"]'
+
+permissions:
+  contents: read
+
+jobs:
+  alteradas:
+    name: Promises alteradas
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      lista: ${{ steps.lista.outputs.lista }}
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # O histórico inteiro, para comparar com o commit anterior.
+          fetch-depth: 0
+
+      - name: Lista as Promises alteradas
+        id: lista
+        uses: FWesleycosta/Reusable-Actions/.github/actions/promises-alteradas@main
+        with:
+          pasta: ${{ inputs.pasta }}
+          base: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+  imagem:
+    name: Build e push (${{ matrix.imagem }})
+    needs: alteradas
+    if: needs.alteradas.outputs.lista != '[]'
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      # Erro em uma Promise não para as outras.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.alteradas.outputs.lista) }}
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepara o Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Entra no ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Define tags e labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.imagem }}
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+          # Sem isto, a imagem herda o título e a descrição do yq ou do repositório.
+          labels: |
+            org.opencontainers.image.title=${{ matrix.imagem }}
+            org.opencontainers.image.description=Pipeline de uma Promise do Kratix no homelab
+
+      # provenance e sbom desligados: cada um vira uma versão sem tag no ghcr.io.
+      - name: Build e push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.pasta }}
+          file: ${{ inputs.pasta }}/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.imagem }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.imagem }}
