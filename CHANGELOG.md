@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-17
+
+### Changed
+- `preview.yml`: reads the `servico` Promise from `plataforma/kratix/` in
+  `homelab-gitops` and, while the folder has not moved, from `kratix/`.
+
 ## [1.14.0] - 2026-12-14
 
 ### Added

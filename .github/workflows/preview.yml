@@ -187,7 +187,12 @@ jobs:
             echo "::error::O preview.yml deste repositório não passa o secret CATALOGO_TOKEN: atualize-o pelo modelo (issue Modelo em dia)."
             exit 1
           fi
-          codigo=$(baixa "$TOKEN_PROMISE" "homelab-gitops/contents/kratix/promises/servico/promise.yaml?ref=develop" "$RUNNER_TEMP/promise.yaml")
+          # A Promise vai para plataforma/ na reorganização do homelab-gitops; o
+          # caminho antigo vale até lá e pode sair daqui depois.
+          for pasta in plataforma/kratix kratix; do
+            codigo=$(baixa "$TOKEN_PROMISE" "homelab-gitops/contents/${pasta}/promises/servico/promise.yaml?ref=develop" "$RUNNER_TEMP/promise.yaml")
+            [ "$codigo" = "404" ] || break
+          done
           if [ "$codigo" != "200" ]; then
             echo "::error::Não consegui ler a Promise servico no homelab-gitops (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
             exit 1
