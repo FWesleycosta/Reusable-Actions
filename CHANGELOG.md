@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-17
+
+### Added
+- `preview.yml`: runs the `servico` Promise render in Python when its `render`
+  container calls `python /scripts/render.py`. The new step downloads the
+  pipeline scripts, templates and `comum.py` from `homelab-gitops` (`develop`)
+  with `CATALOGO_TOKEN` and installs PyYAML at the Dockerfile version in a venv.
+  The shell render keeps working as before.
+
 ## [1.16.0] - 2026-12-17
 
 ### Added
