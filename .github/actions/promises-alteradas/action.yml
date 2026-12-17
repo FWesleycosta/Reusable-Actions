@@ -1,0 +1,33 @@
+name: 'Promises alteradas'
+description: >-
+  Lista as imagens de Promise do Kratix que mudaram desde um commit, no
+  formato da matrix do imagem-promises.yml.
+
+# O repositório já precisa estar baixado, com o histórico (fetch-depth: 0).
+
+inputs:
+  pasta:
+    required: true
+    description: "Pasta das Promises, com o Dockerfile único."
+  base:
+    description: "Commit de comparação. Vazio ou inexistente: lista todas."
+    default: ''
+
+outputs:
+  lista:
+    description: "JSON com imagem e pasta de cada Promise alterada; [] se nenhuma."
+    value: ${{ steps.lista.outputs.lista }}
+
+runs:
+  using: composite
+  steps:
+    - name: Lista as Promises alteradas
+      id: lista
+      shell: bash
+      env:
+        PROMISES: ${{ inputs.pasta }}
+        BASE: ${{ inputs.base }}
+        SCRIPT: ${{ github.action_path }}/listar.sh
+      run: |
+        lista=$(bash "$SCRIPT")
+        echo "lista=$lista" | tee -a "$GITHUB_OUTPUT"
