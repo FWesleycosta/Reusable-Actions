@@ -115,7 +115,7 @@
     "tags": {
       "type": "array",
       "items": {
-        "enum": ["dotnet", "go", "node", "python", "typescript", "terraform", "kubernetes", "aws", "github-actions", "claude-code", "postgresql", "s3", "monolito-modular"]
+        "enum": ["dotnet", "go", "node", "python", "typescript", "terraform", "kubernetes", "aws", "proxmox", "keycloak", "github-actions", "claude-code", "postgresql", "s3", "monolito-modular"]
       }
     }
   }
