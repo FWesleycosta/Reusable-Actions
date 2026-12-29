@@ -8,6 +8,7 @@ metadata:
     - github-actions
   annotations:
     github.com/project-slug: FWesleycosta/Reusable-Actions
+    backstage.io/techdocs-ref: dir:.
 spec:
   type: library
   lifecycle: production
