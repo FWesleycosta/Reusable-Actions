@@ -1,0 +1,7 @@
+site_name: Workflows reutilizáveis
+site_description: Esteiras prontas do GitHub Actions que os repositórios chamam em vez de copiar.
+edit_uri: https://github.com/FWesleycosta/Reusable-Actions/edit/develop/docs/
+nav:
+  - Início: index.md
+plugins:
+  - techdocs-core
