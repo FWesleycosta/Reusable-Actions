@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-29
+
+### Added
+- TechDocs: `docs/index.md`, `mkdocs.yml` and the `backstage.io/techdocs-ref`
+  annotation in `catalog-info.yaml`, so the documentation shows up in
+  Backstage. Documentation only: no workflow or action changes.
+
 ## [1.18.0] - 2026-12-22
 
 ### Added
