@@ -1,0 +1,33 @@
+name: 'Dados reduzidos'
+description: >-
+  Baixa do plataforma-dados a versão reduzida do catálogo, do modelo
+  criar-servico e do render da Promise servico.
+
+# Com origem=antigo, o token não enxerga o plataforma-dados, e quem chama lê o
+# backstage ou o homelab-gitops, como antes. Esse caminho sai depois da troca
+# do CATALOGO_TOKEN em todos os repositórios.
+
+inputs:
+  token:
+    required: true
+    description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados (o CATALOGO_TOKEN)."
+
+outputs:
+  origem:
+    description: "reduzidos, com os dados em `pasta`, ou antigo."
+    value: ${{ steps.baixar.outputs.origem }}
+  pasta:
+    description: "Pasta com catalogo/, modelo/ e servico/."
+    value: ${{ steps.baixar.outputs.pasta }}
+
+runs:
+  using: composite
+  steps:
+    - name: Baixa os dados
+      id: baixar
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        PASTA: ${{ runner.temp }}/dados-reduzidos
+        SCRIPT: ${{ github.action_path }}/baixar.sh
+      run: bash "$SCRIPT"
