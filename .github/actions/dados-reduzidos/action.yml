@@ -9,6 +9,9 @@ inputs:
     description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados (o CATALOGO_TOKEN)."
 
 outputs:
+  origem:
+    description: "Sempre reduzidos. Só para os workflows da v1.19.0, que chamam esta action pela @main."
+    value: ${{ steps.baixar.outputs.origem }}
   pasta:
     description: "Pasta com catalogo/, modelo/ e servico/."
     value: ${{ steps.baixar.outputs.pasta }}

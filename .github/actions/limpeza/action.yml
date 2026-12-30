@@ -4,7 +4,8 @@ description: >-
   versão no ar, lida do pedido no kratix-pedidos ou do arquivo-gitops.
 
 # O job que chama precisa de packages: write. Se não der para saber qual
-# versão está no ar, nada é apagado e o job termina verde, com um aviso.
+# versão está no ar, nada é apagado e o job termina verde, com um aviso. É o
+# caso do serviço ainda sem pedido no kratix-pedidos.
 #
 # Uso:
 #

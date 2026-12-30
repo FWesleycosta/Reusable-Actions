@@ -12,15 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot see the repository) now fails the job and says which access is missing.
 - `imagem-no-ar.yml`: `CATALOGO_TOKEN` is now optional and unused. It stays
   declared because services still pass it.
+- `imagem-no-ar.yml`: a 404 for the service request only counts as "not published"
+  after `kratix-pedidos` itself can be read; otherwise the job fails.
 - `.github/actions/limpeza`: `token-gitops` is now optional, only needed with
   `arquivo-gitops`.
+- `.github/actions/limpeza`: a service without a request in `kratix-pedidos` no
+  longer has images deleted. The job ends green with a warning.
 
 ### Removed
 - Direct reads of `backstage` and `homelab-gitops` in `validar-catalogo.yml`,
   `modelo-em-dia.yml`, `preview.yml` and `imagem-no-ar.yml`. `limpeza` only reads
   `homelab-gitops` when the caller passes `arquivo-gitops`.
+- `imagem-no-ar.yml` and `.github/actions/limpeza`: `servicos/<repo>` in
+  `homelab-gitops` is no longer read as the source of the version in production.
 - `modelo-em-dia.yml`: the `modelo-ref` input, which no repository used.
-- `.github/actions/dados-reduzidos`: the `origem` output.
 
 ## [1.19.0] - 2026-12-30
 

@@ -57,8 +57,12 @@ if [ -n "${ARQUIVO_GITOPS:-}" ]; then
   [ -n "${TOKEN_GITOPS:-}" ] || desiste "o arquivo-gitops precisa do token-gitops, que lê o homelab-gitops."
   le "$TOKEN_GITOPS" homelab-gitops "$ARQUIVO_GITOPS" develop newTag ||
     desiste "$ARQUIVO_GITOPS não existe no homelab-gitops."
-elif ! le "$GH_TOKEN" kratix-pedidos "pedidos/pedidos/servico-${servico}.yaml" main versao; then
-  echo "::notice::O serviço ainda não foi publicado: só valem as ${MANTER} imagens mais novas."
+else
+  # Sem pedido, pode ser um serviço novo com o PR do pedido aberto ou um pedido
+  # que mudou de pasta: não dá para saber.
+  pedido="pedidos/pedidos/servico-${servico}.yaml"
+  le "$GH_TOKEN" kratix-pedidos "$pedido" main versao ||
+    desiste "não há $pedido no kratix-pedidos, que diz a versão no ar. Num serviço ainda não publicado, é o esperado."
 fi
 
 versoes='[]'
@@ -72,8 +76,7 @@ while :; do
   pagina=$((pagina + 1))
 done
 
-if [ -n "$no_ar" ] &&
-  ! jq -e --arg t "$no_ar" 'any(.[]; .tags | index($t))' <<< "$versoes" > /dev/null; then
+if ! jq -e --arg t "$no_ar" 'any(.[]; .tags | index($t))' <<< "$versoes" > /dev/null; then
   desiste "a versão no ar, ${no_ar}, não está no ghcr.io. Publique uma que exista."
 fi
 
@@ -81,7 +84,7 @@ apagar=$(jq -r --arg t "$no_ar" --argjson n "$MANTER" \
   'sort_by(.criada) | reverse | .[$n:][] | select(.tags | index($t) | not)
     | "\(.id) \(.criada) \(.tags | join(","))"' <<< "$versoes" | tr -d '\r')
 
-echo "Versão no ar: ${no_ar:-nenhuma}. Imagens no ghcr.io: $(jq length <<< "$versoes" | tr -d '\r')."
+echo "Versão no ar: ${no_ar}. Imagens no ghcr.io: $(jq length <<< "$versoes" | tr -d '\r')."
 if [ -z "$apagar" ]; then
   echo "Nada a apagar."
   exit 0

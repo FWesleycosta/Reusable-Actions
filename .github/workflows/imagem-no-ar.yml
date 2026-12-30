@@ -75,7 +75,9 @@ jobs:
           persist-credentials: false
 
       # Lê imagem e tag do pedido Servico no kratix-pedidos (público). 404 =
-      # serviço ainda não publicado: avisa e para sem erro.
+      # serviço ainda não publicado: avisa e para sem erro. O GitHub também
+      # responde 404 para repositório que o token não lê; por isso o 404 só
+      # vale depois de ler o repositório.
       - name: Versão no ar
         id: versao
         env:
@@ -85,10 +87,18 @@ jobs:
           servico="${SERVICO:-${GITHUB_REPOSITORY#*/}}"
           arquivo="$RUNNER_TEMP/versao.yaml"
           pedido="pedidos/pedidos/servico-${servico}.yaml"
-          codigo=$(curl -sS -o "$arquivo" -w '%{http_code}' -H "Authorization: Bearer $TOKEN_LEITURA" \
-            -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/FWesleycosta/kratix-pedidos/contents/${pedido}?ref=main") || codigo=000
+          pede() {
+            curl -sS -o "$arquivo" -w '%{http_code}' -H "Authorization: Bearer $TOKEN_LEITURA" \
+              -H "Accept: application/vnd.github.raw+json" \
+              "https://api.github.com/repos/FWesleycosta/kratix-pedidos$1" || true
+          }
+          codigo=$(pede "/contents/${pedido}?ref=main")
           if [ "$codigo" = "404" ]; then
+            codigo=$(pede "")
+            if [ "$codigo" != "200" ]; then
+              echo "::error::Não consegui ler o repositório kratix-pedidos (HTTP ${codigo}), então não sei se o serviço foi publicado. Confira se ele existe e está público, ou rode o job de novo."
+              exit 1
+            fi
             echo "::notice::Não há ${pedido} no kratix-pedidos: o serviço ainda não foi publicado."
             echo "publicado=false" >> "$GITHUB_OUTPUT"
             exit 0

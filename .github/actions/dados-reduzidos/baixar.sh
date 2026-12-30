@@ -44,4 +44,8 @@ rm -rf "$PASTA"
 mv "$aberto/dados" "$PASTA"
 
 echo "Dados: plataforma-dados ($(paste -sd, "$PASTA/origem.txt"))."
-echo "pasta=$PASTA" >> "$GITHUB_OUTPUT"
+{
+  # Sem a origem, os workflows da v1.19.0 cairiam no caminho antigo.
+  echo "origem=reduzidos"
+  echo "pasta=$PASTA"
+} >> "$GITHUB_OUTPUT"
