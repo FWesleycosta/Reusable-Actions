@@ -7,9 +7,9 @@
 #
 # Só usa curl e jq, que existem no runner do GitHub e no do homelab.
 #
-# Variáveis: GH_TOKEN (packages: write), TOKEN_GITOPS (lê o homelab-gitops),
-# ARQUIVO_GITOPS (opcional), MANTER, SIMULAR (true = só lista),
-# GITHUB_REPOSITORY e RUNNER_TEMP.
+# Variáveis: GH_TOKEN (packages: write), ARQUIVO_GITOPS (opcional) e
+# TOKEN_GITOPS (lê o homelab-gitops, só com o ARQUIVO_GITOPS), MANTER,
+# SIMULAR (true = só lista), GITHUB_REPOSITORY e RUNNER_TEMP.
 set -euo pipefail
 
 api=https://api.github.com
@@ -54,10 +54,10 @@ le() {
 }
 
 if [ -n "${ARQUIVO_GITOPS:-}" ]; then
+  [ -n "${TOKEN_GITOPS:-}" ] || desiste "o arquivo-gitops precisa do token-gitops, que lê o homelab-gitops."
   le "$TOKEN_GITOPS" homelab-gitops "$ARQUIVO_GITOPS" develop newTag ||
     desiste "$ARQUIVO_GITOPS não existe no homelab-gitops."
-elif ! le "$GH_TOKEN" kratix-pedidos "pedidos/pedidos/servico-${servico}.yaml" main versao &&
-  ! le "$TOKEN_GITOPS" homelab-gitops "servicos/${servico}/kustomization.yaml" develop newTag; then
+elif ! le "$GH_TOKEN" kratix-pedidos "pedidos/pedidos/servico-${servico}.yaml" main versao; then
   echo "::notice::O serviço ainda não foi publicado: só valem as ${MANTER} imagens mais novas."
 fi
 

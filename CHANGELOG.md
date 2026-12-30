@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `.github/actions/dados-reduzidos`: a 404 from `plataforma-dados` (the token
+  cannot see the repository) now fails the job and says which access is missing.
+- `imagem-no-ar.yml`: `CATALOGO_TOKEN` is now optional and unused. It stays
+  declared because services still pass it.
+- `.github/actions/limpeza`: `token-gitops` is now optional, only needed with
+  `arquivo-gitops`.
+
+### Removed
+- Direct reads of `backstage` and `homelab-gitops` in `validar-catalogo.yml`,
+  `modelo-em-dia.yml`, `preview.yml` and `imagem-no-ar.yml`. `limpeza` only reads
+  `homelab-gitops` when the caller passes `arquivo-gitops`.
+- `modelo-em-dia.yml`: the `modelo-ref` input, which no repository used.
+- `.github/actions/dados-reduzidos`: the `origem` output.
+
 ## [1.19.0] - 2026-12-30
 
 ### Added
