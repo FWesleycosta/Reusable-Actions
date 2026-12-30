@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `.github/actions/dados-reduzidos`: downloads `dados/` from the private
+  `FWesleycosta/plataforma-dados` repository, a reduced copy of the catalog, the
+  `criar-servico` template and the `servico` Promise render. A 404 (the token
+  cannot see the repository) selects the old path; any other error, a missing part
+  or a link inside the package fails the job.
+
+### Changed
+- `validar-catalogo.yml`, `modelo-em-dia.yml` and `preview.yml`: read from
+  `plataforma-dados` when `CATALOGO_TOKEN` can see it, and from `backstage` or
+  `homelab-gitops` otherwise. The log says which one was used. Callers do not
+  change.
+
+### Security
+- `preview.yml`: Python runs isolated (`-I`), so a `venv.py` or `pathlib.py` in the
+  pull request is no longer imported by a step that holds the token.
+
 ## [1.18.1] - 2026-12-29
 
 ### Added

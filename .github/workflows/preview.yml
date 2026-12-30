@@ -60,7 +60,7 @@ on:
     secrets:
       CATALOGO_TOKEN:
         required: false
-        description: "Token só de leitura do homelab-gitops. Obrigatório nos serviços pedidos ao Kratix (sem deploy/)."
+        description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados (ou, no caminho antigo, do homelab-gitops). Obrigatório nos serviços pedidos ao Kratix (sem deploy/)."
 
 permissions:
   contents: read
@@ -155,9 +155,9 @@ jobs:
           fetch-depth: 0
 
       # De onde vêm os manifests. Serviço pedido ao Kratix: o Servico em
-      # kratix-pedidos (público) e a Promise servico em homelab-gitops
-      # (privado, lido com o CATALOGO_TOKEN). Serviço com manifests próprios:
-      # deploy/ do repositório. Na migração, o pedido ganha.
+      # kratix-pedidos (público) e o render da Promise servico, lido com o
+      # CATALOGO_TOKEN. Serviço com manifests próprios: deploy/ do
+      # repositório. Na migração, o pedido ganha.
       - name: Origem dos manifests
         id: origem
         env:
@@ -170,7 +170,7 @@ jobs:
               -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/FWesleycosta/$2"
           }
           pedido="pedidos/pedidos/servico-${SERVICO}.yaml"
-          codigo=$(baixa "$TOKEN_LEITURA" "kratix-pedidos/contents/${pedido}?ref=main" "$RUNNER_TEMP/servico.yaml")
+          codigo=$(baixa "$TOKEN_LEITURA" "kratix-pedidos/contents/${pedido}?ref=main" "$RUNNER_TEMP/servico.yaml") || codigo=000
           if [ "$codigo" = "404" ]; then
             if [ -f deploy/kustomization.yaml ]; then
               echo "formato=deploy" >> "$GITHUB_OUTPUT"
@@ -187,31 +187,63 @@ jobs:
             echo "::error::O preview.yml deste repositório não passa o secret CATALOGO_TOKEN: atualize-o pelo modelo (issue Modelo em dia)."
             exit 1
           fi
+          echo "formato=servico" >> "$GITHUB_OUTPUT"
+
+      - name: Dados da plataforma
+        id: dados
+        if: steps.origem.outputs.formato == 'servico'
+        uses: FWesleycosta/Reusable-Actions/.github/actions/dados-reduzidos@main
+        with:
+          token: ${{ secrets.CATALOGO_TOKEN }}
+
+      # Caminho antigo: a Promise inteira, do homelab-gitops.
+      - name: Promise do homelab-gitops
+        id: promise
+        if: steps.dados.outputs.origem == 'antigo'
+        env:
+          TOKEN_PROMISE: ${{ secrets.CATALOGO_TOKEN }}
+        run: |
+          baixa() {
+            curl -sS -o "$3" -w '%{http_code}' -H "Authorization: Bearer $1" \
+              -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/FWesleycosta/$2"
+          }
           # A Promise vai para plataforma/ na reorganização do homelab-gitops; o
           # caminho antigo vale até lá e pode sair daqui depois.
           for pasta in plataforma/kratix kratix; do
-            codigo=$(baixa "$TOKEN_PROMISE" "homelab-gitops/contents/${pasta}/promises/servico/promise.yaml?ref=develop" "$RUNNER_TEMP/promise.yaml")
+            codigo=$(baixa "$TOKEN_PROMISE" "homelab-gitops/contents/${pasta}/promises/servico/promise.yaml?ref=develop" "$RUNNER_TEMP/promise.yaml") || codigo=000
             [ "$codigo" = "404" ] || break
           done
           if [ "$codigo" != "200" ]; then
-            echo "::error::Não consegui ler a Promise servico no homelab-gitops (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
+            echo "::error::Não consegui ler a Promise servico no homelab-gitops (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o plataforma-dados ou o homelab-gitops."
             exit 1
           fi
-          echo "formato=servico" >> "$GITHUB_OUTPUT"
           echo "pasta=${pasta}" >> "$GITHUB_OUTPUT"
 
       # A Promise servico com o render em Python (imagem servico-pipeline): o
-      # render.py e o que ele usa vêm da develop do homelab-gitops, como o
-      # promise.yaml, e rodam num venv do runner. A imagem é privada, e o
-      # CATALOGO_TOKEN (fine-grained) não entra no ghcr.io. Com o render em
-      # shell, o passo seguinte roda o script do promise.yaml, como antes.
+      # render.py e o que ele usa vêm do plataforma-dados ou, no caminho
+      # antigo, da develop do homelab-gitops, e rodam num venv do runner.
+      # A imagem é privada, e o CATALOGO_TOKEN (fine-grained) não entra no
+      # ghcr.io. Com o render em shell, só no caminho antigo, o passo seguinte
+      # roda o script do promise.yaml.
       - name: Scripts da Promise
         id: scripts
         if: steps.origem.outputs.formato == 'servico'
         env:
           TOKEN_PROMISE: ${{ secrets.CATALOGO_TOKEN }}
-          PASTA: ${{ steps.origem.outputs.pasta }}
+          PASTA: ${{ steps.promise.outputs.pasta }}
+          ORIGEM: ${{ steps.dados.outputs.origem }}
+          DADOS: ${{ steps.dados.outputs.pasta }}
         run: |
+          # -I: sem ele, o Python importaria um venv.py da pasta do PR, e este
+          # passo tem o token no ambiente.
+          python3 -I -m venv "$RUNNER_TEMP/py"
+          if [ "$ORIGEM" = "reduzidos" ]; then
+            mkdir -p "$RUNNER_TEMP/pipeline"
+            cp -R "$DADOS/servico/scripts" "$DADOS/servico/resources" "$RUNNER_TEMP/pipeline/"
+            "$RUNNER_TEMP/py/bin/pip" install --quiet --only-binary=:all: -r "$DADOS/servico/requirements.txt"
+            echo "python=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           render='.spec.workflows.resource.configure[].spec.containers[] | select(.name == "render")'
           comando=$(yq "$render | .command | join(\" \")" "$RUNNER_TEMP/promise.yaml")
           if [ "$comando" != "python /scripts/render.py" ]; then
@@ -247,7 +279,6 @@ jobs:
             echo "::error::Não achei a versão do PyYAML no Dockerfile das Promises: ajuste este workflow."
             exit 1
           fi
-          python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install --quiet --only-binary=:all: "$pyyaml"
           echo "python=true" >> "$GITHUB_OUTPUT"
 
@@ -315,7 +346,7 @@ jobs:
               | del(.spec.usa)' \
               "$RUNNER_TEMP/servico.yaml" > "$kratix/input/object.yaml"
             if [ "$PYTHON" = "true" ]; then
-              KRATIX="$kratix" PIPELINE="$RUNNER_TEMP/pipeline" "$RUNNER_TEMP/py/bin/python" - <<'FIM'
+              KRATIX="$kratix" PIPELINE="$RUNNER_TEMP/pipeline" "$RUNNER_TEMP/py/bin/python" -I - <<'FIM'
           import os
           import sys
           from pathlib import Path
