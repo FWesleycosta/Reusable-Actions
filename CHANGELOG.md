@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-30
+
 ### Changed
 - `.github/actions/dados-reduzidos`: a 404 from `plataforma-dados` (the token
   cannot see the repository) now fails the job and says which access is missing.
