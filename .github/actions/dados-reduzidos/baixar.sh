@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Baixa a pasta dados/ do plataforma-dados para $PASTA e diz, na saída do
-# passo, de onde os dados vêm: origem=reduzidos ou origem=antigo.
-#
-# Só o 404 leva ao caminho antigo: é o que o GitHub responde a um token que
-# não enxerga o repositório. Qualquer outro erro para o job, para um check
-# nunca passar sem os dados.
+# Baixa a pasta dados/ do plataforma-dados para $PASTA. Qualquer erro para o
+# job, para um check nunca passar sem os dados.
 #
 # Variáveis: TOKEN (lê o plataforma-dados), PASTA, RUNNER_TEMP, GITHUB_OUTPUT e
 # GITHUB_API_URL.
@@ -24,11 +20,8 @@ codigo=$(curl -sSL --max-time 60 -o "$pacote" -w '%{http_code}' -H "Authorizatio
 
 case "$codigo" in
   200) ;;
-  404)
-    echo "Dados: caminho antigo, backstage e homelab-gitops (o token não enxerga o plataforma-dados)."
-    echo "origem=antigo" >> "$GITHUB_OUTPUT"
-    exit 0
-    ;;
+  # É o que o GitHub responde a um token que não enxerga o repositório.
+  404) erro "O CATALOGO_TOKEN não enxerga o plataforma-dados (HTTP 404). Grave neste repositório um token com leitura do conteúdo do FWesleycosta/plataforma-dados." ;;
   401) erro "O GitHub recusou o CATALOGO_TOKEN (HTTP 401): ele venceu ou foi revogado." ;;
   *) erro "Não consegui ler o plataforma-dados (HTTP $codigo)." ;;
 esac
@@ -52,6 +45,7 @@ mv "$aberto/dados" "$PASTA"
 
 echo "Dados: plataforma-dados ($(paste -sd, "$PASTA/origem.txt"))."
 {
+  # Sem a origem, os workflows da v1.19.0 cairiam no caminho antigo.
   echo "origem=reduzidos"
   echo "pasta=$PASTA"
 } >> "$GITHUB_OUTPUT"

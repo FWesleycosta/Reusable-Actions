@@ -32,7 +32,7 @@ on:
     secrets:
       CATALOGO_TOKEN:
         required: false
-        description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados (ou, no caminho antigo, do backstage), para ler os times, sistemas e áreas. Dispensado no próprio backstage."
+        description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados, para ler os times, sistemas e áreas. Dispensado no próprio backstage."
 
 jobs:
   validar:
@@ -78,24 +78,13 @@ jobs:
 
       - name: Buscar times, sistemas e áreas
         env:
-          TOKEN: ${{ secrets.CATALOGO_TOKEN }}
           REPOSITORIO: ${{ github.repository }}
-          ORIGEM: ${{ steps.dados.outputs.origem }}
           PASTA: ${{ steps.dados.outputs.pasta }}
         run: |
           if [ "$REPOSITORIO" = "FWesleycosta/backstage" ]; then
             cp catalog/entities.yaml "$RUNNER_TEMP/entidades.yaml"
-          elif [ "$ORIGEM" = "reduzidos" ]; then
-            cp "$PASTA/catalogo/entities.yaml" "$RUNNER_TEMP/entidades.yaml"
           else
-            codigo=$(curl -sSL -o "$RUNNER_TEMP/entidades.yaml" -w '%{http_code}' \
-              -H "Authorization: Bearer $TOKEN" \
-              -H "Accept: application/vnd.github.raw" \
-              https://api.github.com/repos/FWesleycosta/backstage/contents/catalog/entities.yaml) || codigo=000
-            if [ "$codigo" != "200" ]; then
-              echo "::error::Não consegui ler o catálogo no plataforma-dados nem no backstage (HTTP ${codigo}). Confira o alcance do CATALOGO_TOKEN."
-              exit 1
-            fi
+            cp "$PASTA/catalogo/entities.yaml" "$RUNNER_TEMP/entidades.yaml"
           fi
 
       - name: Conferir o catálogo
