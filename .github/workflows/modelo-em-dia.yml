@@ -30,10 +30,6 @@ name: 'Modelo em dia'
 on:
   workflow_call:
     inputs:
-      modelo-ref:
-        description: "Ref do backstage de onde vem o modelo."
-        type: string
-        default: develop
       versao:
         description: "Ref do Reusable-Actions de onde vem o comparar.py."
         type: string
@@ -45,7 +41,7 @@ on:
     secrets:
       CATALOGO_TOKEN:
         required: true
-        description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados (ou, no caminho antigo, do backstage)."
+        description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados."
 
 permissions:
   contents: read
@@ -84,24 +80,12 @@ jobs:
             catalogo
             .github/actions/dados-reduzidos
 
-      # O plataforma-dados só tem a develop: outra ref vem direto do backstage.
+      # O modelo da develop do backstage, a branch que o portal usa.
       - name: Dados da plataforma
         id: dados
-        if: inputs.modelo-ref == 'develop'
         uses: ./regras/.github/actions/dados-reduzidos
         with:
           token: ${{ secrets.CATALOGO_TOKEN }}
-
-      - name: Baixar o modelo do backstage
-        if: steps.dados.outputs.origem != 'reduzidos'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: FWesleycosta/backstage
-          ref: ${{ inputs.modelo-ref }}
-          token: ${{ secrets.CATALOGO_TOKEN }}
-          persist-credentials: false
-          path: modelo
-          sparse-checkout: catalog/templates/criar-servico/skeleton
 
       - name: Preparar o Python
         uses: actions/setup-python@v5
@@ -114,18 +98,11 @@ jobs:
       - name: Comparar
         id: comparar
         env:
-          ORIGEM: ${{ steps.dados.outputs.origem }}
           PASTA: ${{ steps.dados.outputs.pasta }}
         run: |
-          modelo=modelo/catalog/templates/criar-servico/skeleton
-          catalogo=modelo/catalog/entities.yaml
-          if [ "$ORIGEM" = "reduzidos" ]; then
-            modelo="$PASTA/modelo/skeleton"
-            catalogo="$PASTA/catalogo/entities.yaml"
-          fi
           python regras/modelo/comparar.py \
-            --modelo "$modelo" \
-            --catalogo "$catalogo" \
+            --modelo "$PASTA/modelo/skeleton" \
+            --catalogo "$PASTA/catalogo/entities.yaml" \
             --repo servico \
             --saida "$RUNNER_TEMP/modelo" > "$RUNNER_TEMP/arquivos.txt"
           total=$(grep -c . "$RUNNER_TEMP/arquivos.txt" || true)
@@ -149,14 +126,13 @@ jobs:
         env:
           TOTAL: ${{ steps.comparar.outputs.total }}
           RUN: ${{ github.run_id }}
-          REF: ${{ inputs.modelo-ref }}
         run: |
           gh label create "$ROTULO" --repo "$GITHUB_REPOSITORY" --force --color FBCA04 \
             --description "Arquivos do serviço atrás do modelo criar-servico" >/dev/null
           corpo="$RUNNER_TEMP/corpo.md"
           diff="$RUNNER_TEMP/modelo/modelo-em-dia.diff"
           {
-            echo "O modelo criar-servico (backstage, \`${REF}\`) mudou e ${TOTAL} arquivo(s) deste serviço ficaram para trás:"
+            echo "O modelo criar-servico (backstage, \`develop\`) mudou e ${TOTAL} arquivo(s) deste serviço ficaram para trás:"
             echo
             sed 's/^/- `/; s/$/`/' "$RUNNER_TEMP/arquivos.txt"
             echo

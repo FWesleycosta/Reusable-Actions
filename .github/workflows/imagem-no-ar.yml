@@ -6,10 +6,8 @@ name: 'Imagem no ar'
 # nova; esta olha a que já roda, porque falhas novas aparecem depois do deploy.
 #
 # A versão no ar vem do pedido do serviço no kratix-pedidos (spec.versao de
-# pedidos/pedidos/servico-<repo>.yaml, branch main). Sem pedido, vem de
-# servicos/<repo>/kustomization.yaml no homelab-gitops (privado, branch
-# develop), lido com o CATALOGO_TOKEN. Serviço ainda sem publicação só avisa e
-# termina verde.
+# pedidos/pedidos/servico-<repo>.yaml, branch main). Serviço ainda sem pedido
+# só avisa e termina verde.
 #
 # Cada envio substitui o anterior da mesma categoria: alerta que some do
 # SARIF fica como corrigido no GitHub. A página do serviço no portal lê os
@@ -23,13 +21,11 @@ name: 'Imagem no ar'
 #     workflow_dispatch:
 #   jobs:
 #     imagem:
-#       uses: FWesleycosta/Reusable-Actions/.github/workflows/imagem-no-ar.yml@v1.8.0
+#       uses: FWesleycosta/Reusable-Actions/.github/workflows/imagem-no-ar.yml@main
 #       permissions:
 #         contents: read
 #         packages: read
 #         security-events: write
-#       secrets:
-#         CATALOGO_TOKEN: ${{ secrets.CATALOGO_TOKEN }}
 
 on:
   workflow_call:
@@ -47,9 +43,11 @@ on:
         type: string
         default: ubuntu-24.04
     secrets:
+      # Declarado só porque os serviços ainda o passam: o GitHub recusa a
+      # chamada com um secret que o workflow não declara.
       CATALOGO_TOKEN:
-        required: true
-        description: "Token só de leitura do conteúdo do FWesleycosta/backstage e do FWesleycosta/homelab-gitops."
+        required: false
+        description: "Sem uso. Não passe em chamadas novas."
 
 permissions:
   contents: read
@@ -76,45 +74,43 @@ jobs:
         with:
           persist-credentials: false
 
-      # Lê imagem e tag do pedido Servico no kratix-pedidos (público) ou, sem
-      # pedido, do kustomization.yaml do serviço no homelab-gitops. 404 nos
-      # dois = serviço ainda não publicado: avisa e para sem erro.
+      # Lê imagem e tag do pedido Servico no kratix-pedidos (público). 404 =
+      # serviço ainda não publicado: avisa e para sem erro. O GitHub também
+      # responde 404 para repositório que o token não lê; por isso o 404 só
+      # vale depois de ler o repositório.
       - name: Versão no ar
         id: versao
         env:
           TOKEN_LEITURA: ${{ github.token }}
-          TOKEN: ${{ secrets.CATALOGO_TOKEN }}
           SERVICO: ${{ inputs.servico }}
         run: |
           servico="${SERVICO:-${GITHUB_REPOSITORY#*/}}"
           arquivo="$RUNNER_TEMP/versao.yaml"
-          baixa() {
-            curl -sS -o "$arquivo" -w '%{http_code}' -H "Authorization: Bearer $1" \
-              -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/FWesleycosta/$2"
+          pedido="pedidos/pedidos/servico-${servico}.yaml"
+          pede() {
+            curl -sS -o "$arquivo" -w '%{http_code}' -H "Authorization: Bearer $TOKEN_LEITURA" \
+              -H "Accept: application/vnd.github.raw+json" \
+              "https://api.github.com/repos/FWesleycosta/kratix-pedidos$1" || true
           }
-          origem="pedidos/pedidos/servico-${servico}.yaml no kratix-pedidos"
-          campo_imagem=.spec.imagem
-          campo_tag=.spec.versao
-          codigo=$(baixa "$TOKEN_LEITURA" "kratix-pedidos/contents/pedidos/pedidos/servico-${servico}.yaml?ref=main")
+          codigo=$(pede "/contents/${pedido}?ref=main")
           if [ "$codigo" = "404" ]; then
-            origem="servicos/${servico}/kustomization.yaml no homelab-gitops"
-            campo_imagem='.images[0].name'
-            campo_tag='.images[0].newTag'
-            codigo=$(baixa "$TOKEN" "homelab-gitops/contents/servicos/${servico}/kustomization.yaml?ref=develop")
-            if [ "$codigo" = "404" ]; then
-              echo "::notice::Não há pedido servico-${servico}.yaml no kratix-pedidos nem servicos/${servico} no homelab-gitops: o serviço ainda não foi publicado."
-              echo "publicado=false" >> "$GITHUB_OUTPUT"
-              exit 0
+            codigo=$(pede "")
+            if [ "$codigo" != "200" ]; then
+              echo "::error::Não consegui ler o repositório kratix-pedidos (HTTP ${codigo}), então não sei se o serviço foi publicado. Confira se ele existe e está público, ou rode o job de novo."
+              exit 1
             fi
+            echo "::notice::Não há ${pedido} no kratix-pedidos: o serviço ainda não foi publicado."
+            echo "publicado=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if [ "$codigo" != "200" ]; then
-            echo "::error::Não consegui ler ${origem} (HTTP ${codigo}). O CATALOGO_TOKEN precisa ler o homelab-gitops."
+            echo "::error::Não consegui ler ${pedido} no kratix-pedidos (HTTP ${codigo}). Rode o job de novo."
             exit 1
           fi
-          imagem=$(yq "$campo_imagem" "$arquivo")
-          tag=$(yq "$campo_tag" "$arquivo")
+          imagem=$(yq .spec.imagem "$arquivo")
+          tag=$(yq .spec.versao "$arquivo")
           if [ -z "$imagem" ] || [ "$imagem" = "null" ] || [ -z "$tag" ] || [ "$tag" = "null" ]; then
-            echo "::error::${origem} sem a imagem (${campo_imagem}) ou a versão (${campo_tag})."
+            echo "::error::${pedido} sem a imagem (.spec.imagem) ou a versão (.spec.versao)."
             exit 1
           fi
           echo "publicado=true" >> "$GITHUB_OUTPUT"

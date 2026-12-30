@@ -3,10 +3,6 @@ description: >-
   Baixa do plataforma-dados a versão reduzida do catálogo, do modelo
   criar-servico e do render da Promise servico.
 
-# Com origem=antigo, o token não enxerga o plataforma-dados, e quem chama lê o
-# backstage ou o homelab-gitops, como antes. Esse caminho sai depois da troca
-# do CATALOGO_TOKEN em todos os repositórios.
-
 inputs:
   token:
     required: true
@@ -14,7 +10,7 @@ inputs:
 
 outputs:
   origem:
-    description: "reduzidos, com os dados em `pasta`, ou antigo."
+    description: "Sempre reduzidos. Só para os workflows da v1.19.0, que chamam esta action pela @main."
     value: ${{ steps.baixar.outputs.origem }}
   pasta:
     description: "Pasta com catalogo/, modelo/ e servico/."
