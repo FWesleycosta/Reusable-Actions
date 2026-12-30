@@ -45,7 +45,7 @@ on:
     secrets:
       CATALOGO_TOKEN:
         required: true
-        description: "Token só de leitura do conteúdo do FWesleycosta/backstage (e do homelab-gitops)."
+        description: "Token só de leitura do conteúdo do FWesleycosta/plataforma-dados (ou, no caminho antigo, do backstage)."
 
 permissions:
   contents: read
@@ -72,16 +72,6 @@ jobs:
           persist-credentials: false
           path: servico
 
-      - name: Baixar o modelo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: FWesleycosta/backstage
-          ref: ${{ inputs.modelo-ref }}
-          token: ${{ secrets.CATALOGO_TOKEN }}
-          persist-credentials: false
-          path: modelo
-          sparse-checkout: catalog/templates/criar-servico/skeleton
-
       - name: Baixar o comparador
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,6 +82,26 @@ jobs:
           sparse-checkout: |
             modelo
             catalogo
+            .github/actions/dados-reduzidos
+
+      # O plataforma-dados só tem a develop: outra ref vem direto do backstage.
+      - name: Dados da plataforma
+        id: dados
+        if: inputs.modelo-ref == 'develop'
+        uses: ./regras/.github/actions/dados-reduzidos
+        with:
+          token: ${{ secrets.CATALOGO_TOKEN }}
+
+      - name: Baixar o modelo do backstage
+        if: steps.dados.outputs.origem != 'reduzidos'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FWesleycosta/backstage
+          ref: ${{ inputs.modelo-ref }}
+          token: ${{ secrets.CATALOGO_TOKEN }}
+          persist-credentials: false
+          path: modelo
+          sparse-checkout: catalog/templates/criar-servico/skeleton
 
       - name: Preparar o Python
         uses: actions/setup-python@v5
@@ -103,10 +113,19 @@ jobs:
 
       - name: Comparar
         id: comparar
+        env:
+          ORIGEM: ${{ steps.dados.outputs.origem }}
+          PASTA: ${{ steps.dados.outputs.pasta }}
         run: |
+          modelo=modelo/catalog/templates/criar-servico/skeleton
+          catalogo=modelo/catalog/entities.yaml
+          if [ "$ORIGEM" = "reduzidos" ]; then
+            modelo="$PASTA/modelo/skeleton"
+            catalogo="$PASTA/catalogo/entities.yaml"
+          fi
           python regras/modelo/comparar.py \
-            --modelo modelo/catalog/templates/criar-servico/skeleton \
-            --catalogo modelo/catalog/entities.yaml \
+            --modelo "$modelo" \
+            --catalogo "$catalogo" \
             --repo servico \
             --saida "$RUNNER_TEMP/modelo" > "$RUNNER_TEMP/arquivos.txt"
           total=$(grep -c . "$RUNNER_TEMP/arquivos.txt" || true)
